@@ -90,13 +90,28 @@ Yarıçap = dünya birimi (SphereCollider). **Toplar küçük tutuldu:** en büy
 | Hareket (**kuvvet tabanlı**) | WASD / ok tuşları, XZ düzleminde. **Tuş = kuvvet:** hız yönünde `ileri = 14 b/sn²`, ters yönde `fren = 30 b/sn²`, hıza dik `yanal = 45 b/sn²`; tuş yokken sürtünme `20 b/sn²`. İleri giderken geri basınca önce frenler, durur, sonra geriye ivmelenir (cap'e ~1 sn); sağa/sola basınca yay çizerek döner. Tam hızda (13 b/sn) dönüş ≈ `45/13` rad/sn ≈ **200°/sn** (yavaşken çok daha keskin). Engele sürtünce hız düşer. Buz: tüm kuvvetler ×0.35. |
 | Toplarla fark | Tam hızda (skor 6000) dönüş hızı: T1 ≈ 58°/sn, T4 ≈ 36°/sn, T7 ≈ 18°/sn; oyuncu ≈ 200°/sn → **oyuncu 3.5–11× daha çevik**; yani sürü cap'i yüksek olsa da ani manevrayla kurtulabilirsin ama yön değiştirmeyi önceden planlamak gerekir. |
 | **Dash** | Space / Shift — 0.22 sn, hız ×2.2, hasar yok, bekleme ~1.2 sn. **Kuvvetten bağımsız anlık itki:** hız vektörünü anında basılan yöne çevirir (180° dahil); bitince hız korunur, ardından 0.3 sn yavaşlama (spam yok). Dash ani manevranın ana aracı — yüksek hızda düz kaçış yetmez, dönmek için dash gerekir. |
-| Can | 3 kalp. Topa değince -1, itilme (büyük top = daha sert), 1.5 sn dokunulmazlık |
-| Can kazanma | Büyük (T4) ve üstü bir birleşme oyuncuya yakın olursa +1 kalp (en fazla 3) — "tehlikeye yaklaş" ödülü |
+| **Can = hız** | Kalp yok. Kartopu çarpınca hız, topun seviyesine göre düşer ve oyuncu geri itilir (tablo 3.6.1). **Hız %0 olursa oyun biter.** |
+| Hız geri kazanma | Yok (kaybedilen hız kalıcı). Karar verilmedi; denemek için `recoveryPerSecond`. |
+
+#### 3.6.1 Çarpma: yavaşlatma + knockback
+| Seviye | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
+|---|---|---|---|---|---|---|---|
+| Kaybedilen hız | %8 | %12 | %17 | %24 | %32 | %42 | %55 |
+| Geri itme (b/sn) | 7 | 8.5 | 10 | 11.5 | 13 | 14.5 | 16 |
+
+- Seviye topun hacminden gelir: 1 top = 1, 2 top = 2, 4 top = 3, 8 top = 4 …
+- Geri itme 0.25 sn sürer, bu sırada tuşlar etkisizdir.
+- Vuruştan sonra 1 sn tekrar yavaşlanmaz; çarpan top 0.6 sn durur.
+- **Duran (sersemlemiş) top zarar vermez.** Duvara çaktırmak böylece kaçış penceresi de açar.
+- Dash sırasında çarpma sayılmaz.
+- Risk: yavaşlayan oyuncu daha kolay yakalanır (ölüm sarmalı). Playtestte bakılacak; çare olarak birleşme başına biraz hız geri verilebilir.
+
+Kod: `Assets/_Project/Scripts/Player/SnowballDamage.cs` (değerler Inspector'da).
 
 ### 3.7 Skor, kombo, Çığ
 - Skor: kademe skoru × kombo çarpanı. **Kombo:** önceki birleşmenin 3 sn içinde yeni birleşme → kombo +1, çarpan `1 + 0.25 × kombo`. Hiç birleşme olmadan 3 sn → kombo sıfırlanır.
 - Hayatta kalma da küçük skor verir (ör. +1/sn) → oyun hızlanır.
-- **ÇIĞ:** T7 + T7 ezilirse → "ÇIĞ!" — ekran flaşı, T1–T4 toplar silinir (skora sayılır), +1 kalp, büyük bonus. Oyun devam eder (sonsuz mod).
+- **ÇIĞ:** T7 + T7 ezilirse → "ÇIĞ!" — ekran flaşı, T1–T4 toplar silinir (skora sayılır), hız tamamen dolar (öneri), büyük bonus. Oyun devam eder (sonsuz mod).
 
 ### 3.8 Spawn — sürü dalgaları
 - Toplar **tek tek değil, paket (sürü) halinde** kenardan doğar: 3–6 top, sıkı bir kümede, aynı yöne.
@@ -170,7 +185,7 @@ Yorum: her top **kendisi doğrudan oyuncuyu hedefliyor** (merkez hedef değil), 
 | Yüksek hızda küre "içinden geçer" | `Continuous Dynamic`, Y kilidi, solver iterasyonu ↑; sert yüzey çarpmasını kod tarafında da işle |
 | 3D'de derinlik/okunabilirlik | Yukarıdan ~60° kamera, güçlü silüet/renk kontrastı, toplara yer gölgesi, oyuncuya parlak renk |
 | Çok top → FPS düşer | Tehdit bütçesi üst sınırı + object pool |
-| Kaçmak sıkıcı | Dash, can kazanma ödülü, kombo, hız artışı |
+| Kaçmak sıkıcı | Dash, kombo, hız artışı |
 
 **Açık sorular (Gün 1 kickoff'ta netleştirelim):**
 1. Top–top çarpışması hiç birleşme yaratmasın mı? *(Plan: yaratmasın; sadece sert yüzey + sıkışma.)*
@@ -194,7 +209,7 @@ Yorum: her top **kendisi doğrudan oyuncuyu hedefliyor** (merkez hedef değil), 
 - [ ] Kademe verisi + sert yüzey ezilmesiyle birleşme + **mergeCooldown**
 - [ ] Skor → ortak hız artışı
 - [ ] Sürü spawner (tehdit bütçesi)
-- [ ] Can / skor / game over / yeniden başla
+- [ ] Hız (can) / skor / game over / yeniden başla
 - [ ] Ağaç/kaya + arena duvarı
 
 **SHOULD (Gün 2 öğlene kadar)**
@@ -227,9 +242,9 @@ Yorum: her top **kendisi doğrudan oyuncuyu hedefliyor** (merkez hedef değil), 
 | 09:00–10:00 | Kickoff: repoyu klonla, Unity 6000.3.10f1 ile aç, **açık soruları (§5) karara bağla**, roller, bir **Sandbox sahnesi** aç | herkes |
 | 10:00–13:00 | **A (Oynanış 1):** `PlayerController` (hareket+dash), ortak hız sistemi (`HerdSpeed`). **B (Oynanış 2):** `Snowball` durum makinesi (CHASING/STUNNED/RECOVERING) + sürü bağlılığı, sert yüzey çarpma algısı, `SnowballTier` SO. **Sanat:** palet + primitive placeholder'lar (küre=kartopu, kapsül=karakter, silindir=ağaç, zemin, duvar) → sonra low-poly paketler (lisansı README'ye). **Ses/Tasarım:** referans toplama, SFX listesi | |
 | 13:00–14:00 | Öğle + **ilk entegrasyon:** `Game.unity` sahnesinde birleştir (tek kişi sahne sahibi) | |
-| 14:00–17:00 | **Birleşme + cooldown** (en kritik parça), sürü spawner, `GameManager` (can/skor/game over), skor→hız bağı, ağaç/kaya + duvar. Sanat: gerçek modelleri sokmaya başla (kamera + ışık + gölge) | |
+| 14:00–17:00 | **Birleşme + cooldown** (en kritik parça), sürü spawner, `GameManager` (skor/game over), skor→hız bağı, ağaç/kaya + duvar. Sanat: gerçek modelleri sokmaya başla (kamera + ışık + gölge) | |
 | 17:00–18:30 | **PLAYTEST #1 — "Eğlence kapısı".** Sorular: sürüyü duvara çarptırmak keyifli mi? Birleşme çok nadir/çok sık mı? Hız artışı hissediliyor mu? Eşikleri (`birleşmeEşiği`, `mergeCooldown`, dönüş çevikliği) ayarla. Çalışmıyorsa kuralı değiştir, kodu süsleme | herkes |
-| 18:30–21:00 | UI (kalpler, skor, hız göstergesi), buz plakası + çit, cooldown görseli, arena/arka plan. `main` her zaman açılabilir olsun | |
+| 18:30–21:00 | UI (skor, hız çubuğu), buz plakası + çit, cooldown görseli, arena/arka plan. `main` her zaman açılabilir olsun | |
 | 21:00 | **Git etiketi `day1-playable`**, kısa not: "neyi kestik, neyi tuttuk" | |
 
 **Gün 1 çıkış kriteri:** Oyuncu keskin manevrayla sürüyü duvara çarptırıp "ezildiler, birleştiler!" anı yaşıyor; hız artışı hissediliyor.

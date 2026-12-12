@@ -342,9 +342,17 @@ PrefabInstance:
       value: Spawner
       objectReference: {fileID: 0}
     - target: {fileID: 3685660798678332324, guid: 1fb9e9433327fd0459b09ba93b12593a, type: 3}
+      propertyPath: count
+      value: 12
+      objectReference: {fileID: 0}
+    - target: {fileID: 3685660798678332324, guid: 1fb9e9433327fd0459b09ba93b12593a, type: 3}
       propertyPath: floor
       value: 
       objectReference: {fileID: 603582909}
+    - target: {fileID: 3685660798678332324, guid: 1fb9e9433327fd0459b09ba93b12593a, type: 3}
+      propertyPath: spread
+      value: 1.6
+      objectReference: {fileID: 0}
     - target: {fileID: 5807797189186988524, guid: 1fb9e9433327fd0459b09ba93b12593a, type: 3}
       propertyPath: m_LocalPosition.x
       value: 4.57093

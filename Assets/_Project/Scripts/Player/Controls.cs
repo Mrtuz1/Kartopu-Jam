@@ -23,6 +23,9 @@ public class Controls : MonoBehaviour
     public bool IsDashing => dashTimer > 0f;
     public float DashReady => 1f - Mathf.Clamp01(cooldownTimer / dashCooldown); // 1 = hazır (UI için)
 
+    // Kartopu çarpınca (SnowballDamage) hız bu oranla düşer: 1 = tam hız, 0 = duruyor
+    public float SpeedMultiplier { get; set; } = 1f;
+
     [Header("Girdi")]
     [Range(0f, 0.5f)] public float deadzone = 0.15f; // gamepad analog ölü bölge
 
@@ -38,6 +41,15 @@ public class Controls : MonoBehaviour
     private float dashTimer;
     private float cooldownTimer;
     private Vector3 dashDirection;
+    private float knockbackTimer;
+
+    // Geri itme: kısa süre tuşlar ve hız sınırı devre dışı
+    public void Knockback(Vector3 velocity, float duration)
+    {
+        rb.linearVelocity = new Vector3(velocity.x, rb.linearVelocity.y, velocity.z);
+        knockbackTimer = duration;
+        dashTimer = 0f;
+    }
 
     void Awake()
     {
@@ -82,10 +94,17 @@ public class Controls : MonoBehaviour
 
         float dt = Time.fixedDeltaTime;
         float speed = HerdDirector.Instance != null ? HerdDirector.Instance.PlayerSpeed : maxSpeed;
+        speed *= SpeedMultiplier;
         Vector3 vel = rb.linearVelocity;
         Vector3 flat = new Vector3(vel.x, 0f, vel.z);
 
         cooldownTimer -= dt;
+        if (knockbackTimer > 0f)
+        {
+            knockbackTimer -= dt;
+            dashQueued = false;
+            return;
+        }
         if (dashQueued)
         {
             dashQueued = false;

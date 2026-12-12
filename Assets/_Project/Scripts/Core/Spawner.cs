@@ -13,16 +13,18 @@ public class Spawner : MonoBehaviour
     [SerializeField] private Renderer floor;          // zemin: doğma alanı ve yüksekliği
 
     [Header("Başlangıç")]
-    [SerializeField] private int count = 3;
+    [SerializeField] private int count = 12;            // oyun başında doğan top sayısı
+    [SerializeField] private int perRow = 6;            // başlangıçta bir sıradaki top sayısı
     [SerializeField] private float distanceBehind = 8f; // oyuncunun kaç birim arkası
-    [SerializeField] private float spread = 2f;         // toplar arası yanal boşluk
+    [SerializeField] private float spread = 1.6f;       // toplar arası boşluk (yan ve sıra arası)
 
     [Header("Dalga")]
-    [SerializeField] private int startTarget = 6;       // başta sahnede olmasını istediğimiz top sayısı
-    [SerializeField] private int maxTarget = 30;
-    [SerializeField] private float secondsPerExtraBall = 8f; // hedef sayı bu kadar saniyede bir artar
-    [SerializeField] private float maxInterval = 3f;    // eksik azken iki doğma arası
-    [SerializeField] private float minInterval = 0.6f;  // eksik çokken iki doğma arası
+    [SerializeField] private int startTarget = 20;      // başta sahnede olmasını istediğimiz top sayısı
+    [SerializeField] private int maxTarget = 60;
+    [SerializeField] private float secondsPerExtraBall = 4f; // hedef sayı bu kadar saniyede bir artar
+    [SerializeField] private float maxInterval = 1.5f;  // eksik azken iki doğma arası
+    [SerializeField] private float minInterval = 0.3f;  // eksik çokken iki doğma arası
+    [SerializeField] private int ballsPerSpawn = 3;     // her doğmada kaç top gelsin
 
     [Header("Doğma yeri (her zaman ekran dışı)")]
     [SerializeField] private float minSpawnDistance = 16f;
@@ -30,7 +32,7 @@ public class Spawner : MonoBehaviour
     [SerializeField] private float despawnDistance = 60f; // çok geride kalan top havuza döner
 
     [Header("Havuz")]
-    [SerializeField] private int prewarm = 30;
+    [SerializeField] private int prewarm = 70;
 
     public Transform Player { get; private set; }
 
@@ -117,11 +119,14 @@ public class Spawner : MonoBehaviour
         Vector3 right = Vector3.ProjectOnPlane(Player.right, Vector3.up).normalized;
         Vector3 back = Player.position - forward * distanceBehind;
 
+        int rowSize = Mathf.Max(1, perRow);
         for (int i = 0; i < count; i++)
         {
-            // Toplar oyuncunun sağ-soluna dizilsin: ... -1, 0, +1 ...
-            float offset = (i - (count - 1) / 2f) * spread;
-            Vector3 pos = back + right * offset;
+            // Sıralar halinde diz: her sıra oyuncunun sağ-soluna ortalanır, sonraki sıra daha geride
+            int row = i / rowSize;
+            int inRow = Mathf.Min(rowSize, count - row * rowSize);
+            float offset = (i % rowSize - (inRow - 1) / 2f) * spread;
+            Vector3 pos = back + right * offset - forward * (row * spread);
             pos.y = groundY + ballRadius;
             Spawn(pos);
         }
@@ -138,7 +143,7 @@ public class Spawner : MonoBehaviour
 
     void Update()
     {
-        if (Player == null) return;
+        if (Player == null || pool == null) return; // pool: oyun açıkken yeniden derlenirse boşalır
 
         SpawnWave();
 
@@ -169,15 +174,17 @@ public class Spawner : MonoBehaviour
         spawnTimer += Time.deltaTime;
         if (spawnTimer < interval) return;
 
-        if (TryFindSpawnPoint(out Vector3 pos))
+        int batch = Mathf.Min(ballsPerSpawn, target - alive);
+        int spawned = 0;
+        for (int i = 0; i < batch; i++)
         {
+            if (!TryFindSpawnPoint(out Vector3 pos)) break;
             Spawn(pos);
-            spawnTimer = 0f;
+            Physics.SyncTransforms(); // sıradaki top aynı noktaya doğmasın
+            spawned++;
         }
-        else
-        {
-            spawnTimer = interval - 0.2f; // yer yoktu, kısa süre sonra tekrar dene
-        }
+
+        spawnTimer = spawned > 0 ? 0f : interval - 0.2f; // yer yoksa kısa süre sonra tekrar dene
     }
 
     // Ekran dışında, engelsiz, mümkünse sürünün olduğu tarafta bir nokta

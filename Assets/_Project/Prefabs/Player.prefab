@@ -14,6 +14,7 @@ GameObject:
   - component: {fileID: 3421296990205789334}
   - component: {fileID: 1038744234861665610}
   - component: {fileID: 3743448246865749060}
+  - component: {fileID: 2355682209302379924}
   m_Layer: 0
   m_Name: Player
   m_TagString: Untagged
@@ -165,3 +166,29 @@ MonoBehaviour:
   dashCooldown: 1.2
   deadzone: 0.15
   actions: {fileID: -944628639613478452, guid: b9a32173dcdffa24da17f7894c17997d, type: 3}
+--- !u!114 &2355682209302379924
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2643362710785894769}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f143c7881a30744448d8571a2bc5d42e, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::SnowballDamage
+  speedLoss:
+  - 0.08
+  - 0.12
+  - 0.17
+  - 0.24
+  - 0.32
+  - 0.42
+  - 0.55
+  recoveryPerSecond: 0
+  knockbackSpeed: 7
+  knockbackPerLevel: 1.5
+  knockbackDuration: 0.25
+  invulnerability: 1
+  ballStun: 0.6
