@@ -10,7 +10,8 @@ public class HerdDirector : MonoBehaviour
     public static HerdDirector Instance { get; private set; }
 
     [Header("Sürü hızı (zamanla artar)")]
-    public float startSpeed = 7f;
+    public float startSpeed = 12f;
+
     public float speedPerSecond = 0.035f; // 3 dakikada yaklaşık +6
     public float maxHerdSpeed = 13f;
 

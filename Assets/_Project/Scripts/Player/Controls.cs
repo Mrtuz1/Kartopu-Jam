@@ -9,7 +9,7 @@ using UnityEngine.InputSystem;
 public class Controls : MonoBehaviour
 {
     [Header("Hareket (ivme, m/s²)")]
-    public float acceleration = 18f;      // gittiği yönde hızlanma (kartopu: 8)
+    public float acceleration = 2.75f;  // gittiği yönde hızlanma (kartopu: 8)
     public float brakeAcceleration = 30f; // ters yöne basınca: önce fren, sonra geri hızlanma
     public float turnAcceleration = 30f;  // yana dönüş; hız arttıkça daha geniş döner
     public float idleBrake = 16f;         // tuş bırakılınca yavaşlama
@@ -143,6 +143,15 @@ public class Controls : MonoBehaviour
         {
             flat = flat.normalized * speed;
             rb.linearVelocity = new Vector3(flat.x, vel.y, flat.z);
+        }
+    }
+
+    void OnCollisionEnter(Collision nicole)
+    {
+        if (nicole.gameObject.CompareTag("Snowball"))
+        {
+            rb.velocity -= rb.velocity.normalized * 0.3f * nicole.gameObject.GetComponent<Momentum>().Mass;
+            Destroy(nicole.gameObject);
         }
     }
 }

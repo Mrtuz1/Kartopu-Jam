@@ -156,7 +156,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 1ad9274e900566241b75c984db61b9bb, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Controls
-  acceleration: 18
+  acceleration: 2.8
   brakeAcceleration: 30
   turnAcceleration: 30
   idleBrake: 16
