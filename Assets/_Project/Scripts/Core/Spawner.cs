@@ -1,48 +1,118 @@
 using UnityEngine;
+using UnityEngine.Pool;
 
-// Oyuncuyu spawn'lar, sonra oyuncunun arkasında kartopları spawn'lar
-// ve hedef olarak oyuncuyu atar.
-// Kullanım: boş bir GameObject'e ekle, iki prefab alanını doldur.
+// Oyuncuyu spawn'lar, sonra kartoplarını yönetir:
+//  - başlangıçta oyuncunun arkasında birkaç top,
+//  - top sayısı hedefin altına düştükçe aralıklarla yenisi (ne kadar azsa o kadar sık),
+//  - toplar Destroy edilmez, havuzdan alınıp geri verilir (object pooling).
 // Bu objenin konumu = oyuncunun doğacağı yer.
 public class Spawner : MonoBehaviour
 {
     [SerializeField] private GameObject playerPrefab;
     [SerializeField] private Momentum snowballPrefab; // Momentum scripti olan kartopu prefabı
+    [SerializeField] private Renderer floor;          // zemin: doğma alanı ve yüksekliği
+
+    [Header("Başlangıç")]
     [SerializeField] private int count = 3;
     [SerializeField] private float distanceBehind = 8f; // oyuncunun kaç birim arkası
     [SerializeField] private float spread = 2f;         // toplar arası yanal boşluk
 
-    [SerializeField] private float groundSearchHeight = 50f; // zemini ararken ne kadar yukarıdan ışın atılsın
+    [Header("Dalga")]
+    [SerializeField] private int startTarget = 6;       // başta sahnede olmasını istediğimiz top sayısı
+    [SerializeField] private int maxTarget = 30;
+    [SerializeField] private float secondsPerExtraBall = 8f; // hedef sayı bu kadar saniyede bir artar
+    [SerializeField] private float maxInterval = 3f;    // eksik azken iki doğma arası
+    [SerializeField] private float minInterval = 0.6f;  // eksik çokken iki doğma arası
+
+    [Header("Doğma yeri (her zaman ekran dışı)")]
+    [SerializeField] private float minSpawnDistance = 16f;
+    [SerializeField] private float maxSpawnDistance = 45f;
+    [SerializeField] private float despawnDistance = 60f; // çok geride kalan top havuza döner
+
+    [Header("Havuz")]
+    [SerializeField] private int prewarm = 30;
 
     public Transform Player { get; private set; }
 
+    private ObjectPool<Momentum> pool;
+    private Transform holder;
+    private Camera cam;
+    private float groundY;
+    private float ballRadius = 0.5f;
+    private float spawnTimer;
+    private float recycleTimer;
+
     void Start()
     {
-        if (playerPrefab == null || snowballPrefab == null)
+        if (playerPrefab == null || snowballPrefab == null || floor == null)
         {
-            Debug.LogError("Spawner: playerPrefab ve snowballPrefab alanlarını Inspector'dan doldur.", this);
+            Debug.LogError("Spawner: playerPrefab, snowballPrefab ve floor alanlarını Inspector'dan doldur.", this);
+            enabled = false;
             return;
         }
 
+        cam = Camera.main;
+        groundY = floor.bounds.max.y;
+
+        CreatePool();
         SpawnPlayer();
-        SpawnSnowballs();
+        SpawnStartingSnowballs();
+    }
+
+    void CreatePool()
+    {
+        holder = new GameObject("Snowballs").transform;
+
+        pool = new ObjectPool<Momentum>(
+            createFunc: () =>
+            {
+                Momentum ball = Instantiate(snowballPrefab, holder);
+                ball.release = b => pool.Release(b);
+                return ball;
+            },
+            actionOnGet: null, // konum verildikten sonra Spawn içinde açılır
+            actionOnRelease: ball => ball.gameObject.SetActive(false),
+            actionOnDestroy: ball => Destroy(ball.gameObject),
+            defaultCapacity: prewarm);
+
+        // Oyun içinde takılma olmasın diye topları baştan yarat
+        var temp = new Momentum[prewarm];
+        for (int i = 0; i < prewarm; i++) temp[i] = pool.Get();
+
+        if (prewarm > 0)
+        {
+            Physics.SyncTransforms();
+            Collider col = temp[0].GetComponent<Collider>();
+            if (col != null) ballRadius = col.bounds.extents.y;
+        }
+
+        for (int i = 0; i < prewarm; i++) pool.Release(temp[i]);
     }
 
     public void SpawnPlayer()
     {
         GameObject p = Instantiate(playerPrefab, transform.position, transform.rotation);
-        SnapToGround(p);
+        Collider col = p.GetComponent<Collider>();
+        Physics.SyncTransforms();
+
+        // Collider'ın alt kenarı zemine değsin
+        if (col != null)
+        {
+            Vector3 pos = p.transform.position;
+            pos.y = groundY + (pos.y - col.bounds.min.y);
+            p.transform.position = pos;
+        }
         Player = p.transform;
 
+        if (HerdDirector.Instance != null) HerdDirector.Instance.Target = Player;
+
         // Kamera oyuncuyu takip etsin
-        CamFollow cam = FindFirstObjectByType<CamFollow>();
-        if (cam != null) cam.SetPlayer(p);
+        CamFollow follow = FindFirstObjectByType<CamFollow>();
+        if (follow != null) follow.SetPlayer(p);
     }
 
-    // İstersen başka yerden de çağırabilirsin (ör. dalga başlarken)
-    public void SpawnSnowballs()
+    void SpawnStartingSnowballs()
     {
-        // Yatay düzlemde arka ve yan yönler (eğik olsa bile Y'ye kaymasın)
         Vector3 forward = Vector3.ProjectOnPlane(Player.forward, Vector3.up).normalized;
         Vector3 right = Vector3.ProjectOnPlane(Player.right, Vector3.up).normalized;
         Vector3 back = Player.position - forward * distanceBehind;
@@ -52,34 +122,116 @@ public class Spawner : MonoBehaviour
             // Toplar oyuncunun sağ-soluna dizilsin: ... -1, 0, +1 ...
             float offset = (i - (count - 1) / 2f) * spread;
             Vector3 pos = back + right * offset;
-
-            Momentum ball = Instantiate(snowballPrefab, pos, Quaternion.identity);
-            SnapToGround(ball.gameObject);
-            ball.target = Player;
+            pos.y = groundY + ballRadius;
+            Spawn(pos);
         }
     }
 
-    // Objeyi altındaki zeminin (Floor/plane) üstüne, collider'ının alt kenarı zemine değecek şekilde oturtur
-    void SnapToGround(GameObject obj)
+    public Momentum Spawn(Vector3 position)
     {
-        Collider col = obj.GetComponentInChildren<Collider>();
-        Vector3 origin = obj.transform.position + Vector3.up * groundSearchHeight;
+        Momentum ball = pool.Get();
+        ball.transform.position = position;
+        ball.gameObject.SetActive(true);
+        ball.ResetState(position, Player);
+        return ball;
+    }
 
-        // Objenin kendi collider'ına çarpmamak için hepsini alıp en yakın "başkasını" seç
-        RaycastHit[] hits = Physics.RaycastAll(origin, Vector3.down, groundSearchHeight * 2f);
-        float bestDist = float.MaxValue;
-        float groundY = 0f;
-        bool found = false;
-        foreach (RaycastHit h in hits)
+    void Update()
+    {
+        if (Player == null) return;
+
+        SpawnWave();
+
+        recycleTimer += Time.deltaTime;
+        if (recycleTimer >= 1f)
         {
-            if (h.collider.transform.IsChildOf(obj.transform)) continue;
-            if (h.distance < bestDist) { bestDist = h.distance; groundY = h.point.y; found = true; }
+            recycleTimer = 0f;
+            RecycleStragglers();
         }
-        if (!found) return;
+    }
 
-        float halfHeight = col != null ? col.bounds.extents.y : 0f;
-        Vector3 p = obj.transform.position;
-        p.y = groundY + halfHeight + (col != null ? p.y - col.bounds.center.y : 0f) ;
-        obj.transform.position = p;
+    void SpawnWave()
+    {
+        float elapsed = HerdDirector.Instance != null ? HerdDirector.Instance.Elapsed : Time.timeSinceLevelLoad;
+        int target = Mathf.Min(startTarget + (int)(elapsed / secondsPerExtraBall), maxTarget);
+        int alive = Momentum.Active.Count;
+
+        if (alive >= target)
+        {
+            spawnTimer = 0f;
+            return;
+        }
+
+        // Ne kadar az top kaldıysa o kadar sık doğar
+        float missing = 1f - alive / (float)target;
+        float interval = Mathf.Lerp(maxInterval, minInterval, missing);
+
+        spawnTimer += Time.deltaTime;
+        if (spawnTimer < interval) return;
+
+        if (TryFindSpawnPoint(out Vector3 pos))
+        {
+            Spawn(pos);
+            spawnTimer = 0f;
+        }
+        else
+        {
+            spawnTimer = interval - 0.2f; // yer yoktu, kısa süre sonra tekrar dene
+        }
+    }
+
+    // Ekran dışında, engelsiz, mümkünse sürünün olduğu tarafta bir nokta
+    bool TryFindSpawnPoint(out Vector3 point)
+    {
+        Bounds map = floor.bounds;
+        float margin = ballRadius + 1f;
+
+        float baseAngle = Random.Range(0f, 360f);
+        if (HerdDirector.Instance != null && Momentum.Active.Count > 0)
+        {
+            Vector3 toHerd = HerdDirector.Instance.Centroid - Player.position;
+            baseAngle = Mathf.Atan2(toHerd.x, toHerd.z) * Mathf.Rad2Deg;
+        }
+
+        for (int attempt = 0; attempt < 24; attempt++)
+        {
+            float cone = attempt < 12 ? 60f : 180f; // bulamazsa her yöne bak
+            float angle = baseAngle + Random.Range(-cone, cone);
+            Vector3 p = Player.position
+                        + Quaternion.Euler(0f, angle, 0f) * Vector3.forward
+                        * Random.Range(minSpawnDistance, maxSpawnDistance);
+            p.y = groundY + ballRadius;
+
+            if (p.x < map.min.x + margin || p.x > map.max.x - margin) continue;
+            if (p.z < map.min.z + margin || p.z > map.max.z - margin) continue;
+            if (IsOnScreen(p)) continue;
+            if (Physics.CheckSphere(p + Vector3.up * 0.05f, ballRadius, ~0, QueryTriggerInteraction.Ignore)) continue;
+
+            point = p;
+            return true;
+        }
+
+        point = default;
+        return false;
+    }
+
+    bool IsOnScreen(Vector3 position)
+    {
+        if (cam == null) return false;
+        Vector3 v = cam.WorldToViewportPoint(position);
+        return v.z > 0f && v.x > -0.05f && v.x < 1.05f && v.y > -0.05f && v.y < 1.05f;
+    }
+
+    // Sürüden çok kopan ya da haritadan düşen toplar havuza döner, dalga sistemi yakından yenisini doğurur
+    void RecycleStragglers()
+    {
+        for (int i = Momentum.Active.Count - 1; i >= 0; i--)
+        {
+            Momentum ball = Momentum.Active[i];
+            Vector3 p = ball.transform.position;
+            bool fell = p.y < groundY - 5f;
+            bool tooFar = Vector3.Distance(p, Player.position) > despawnDistance && !IsOnScreen(p);
+            if (fell || tooFar) ball.Despawn();
+        }
     }
 }

@@ -1,14 +1,25 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
-using System.Collections.Generic;
 
+// Tepeden bakan takip kamerası.
+// C (gamepad: Y/Üçgen) ile yakınlık seviyeleri arasında geçer.
 public class CamFollow : MonoBehaviour
 {
     [SerializeField] private GameObject player;
-    [SerializeField] private List<Vector3> offset = new List<Vector3>();
     [SerializeField] private InputActionAsset actions; // PlayerControls.inputactions
+
+    [Header("Görünüm")]
+    [Tooltip("90 = tam tepeden. 60-75 arası hafif eğik, engellerin yüksekliği daha iyi görünür.")]
+    [Range(45f, 90f)] [SerializeField] private float pitch = 90f;
+    [Tooltip("Oyuncuya uzaklık seviyeleri. C tuşu sıradakine geçer.")]
+    [SerializeField] private float[] distances = { 25f, 35f, 18f };
+    [Tooltip("Takip yumuşaklığı (saniye). 0 = anında.")]
+    [SerializeField] private float smoothTime = 0.08f;
+
     private InputAction cycleCamera;
-    private int indice = 0;
+    private int index = 0;
+    private Vector3 velocity;
+    private bool snapped;
 
     void Awake()
     {
@@ -22,26 +33,33 @@ public class CamFollow : MonoBehaviour
     public void SetPlayer(GameObject newPlayer)
     {
         player = newPlayer;
+        snapped = false;
     }
 
-    // Update is called once per frame
     void Update()
     {
-        if (player == null || offset.Count == 0) return;
-
-        if (cycleCamera != null && cycleCamera.WasPressedThisFrame())
-        {
-            changeIndice();
-        }
-        
-        gameObject.transform.position = player.transform.position + offset[indice];
-        
-            }
-
-    void changeIndice()
-    {
-        indice++;
-        indice %= offset.Count;
+        if (cycleCamera != null && cycleCamera.WasPressedThisFrame() && distances.Length > 0)
+            index = (index + 1) % distances.Length;
     }
-    
+
+    // Oyuncu hareket ettikten sonra takip et, titreme olmasın
+    void LateUpdate()
+    {
+        if (player == null || distances.Length == 0) return;
+
+        Quaternion rot = Quaternion.Euler(pitch, 0f, 0f);
+        Vector3 goal = player.transform.position - rot * Vector3.forward * distances[index % distances.Length];
+
+        if (!snapped || smoothTime <= 0f)
+        {
+            transform.position = goal; // ilk karede direkt oyuncunun üstüne git
+            snapped = true;
+        }
+        else
+        {
+            transform.position = Vector3.SmoothDamp(transform.position, goal, ref velocity, smoothTime);
+        }
+
+        transform.rotation = rot;
+    }
 }
