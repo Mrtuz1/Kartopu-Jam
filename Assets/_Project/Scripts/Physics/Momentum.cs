@@ -14,21 +14,35 @@ public class Momentum : MonoBehaviour
 
     public float thrust = 2f;
 
+    private float fixedY; // plane üzerindeki yükseklik, Y ekseninde sabit kalır
+
     void Awake()
     {
         rb = gameObject.GetComponent<Rigidbody>();
+        if (rb != null) rb.useGravity = false; // düşmesin
+    }
+
+    void Start()
+    {
+        // Start, Spawner yeri plane'e oturttuktan sonra çalışır
+        fixedY = transform.position.y;
     }
     
     void Update()
     {
         float dt = Time.deltaTime;
         
-        Vector3 direction = (target.position - gameObject.transform.position).normalized;
+        // Sadece plane üzerinde (XZ) hareket et
+        Vector3 toTarget = target.position - transform.position;
+        toTarget.y = 0f;
+        Vector3 direction = toTarget.normalized;
         
         momentum = direction*thrust*mass;
         
         
-        transform.position += Velocity * dt;
+        Vector3 pos = transform.position + Velocity * dt;
+        pos.y = fixedY; // Y'de sabit
+        transform.position = pos;
     }
 
     // Tamamen inelastik çarpışma: yapışıp birleşirler
@@ -43,7 +57,7 @@ public class Momentum : MonoBehaviour
 
     void OnCollisionEnter(Collision col)
     {
-        if (col.gameObject.CompareTag("Snow"))
+        if (col.gameObject.CompareTag("Snowball"))
         {
             var other = col.gameObject.GetComponent<Momentum>();
             // İki taraf da çağırmasın diye sadece birinde çalıştır
