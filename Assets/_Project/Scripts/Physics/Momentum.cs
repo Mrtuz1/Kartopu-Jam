@@ -1,25 +1,31 @@
 using UnityEngine;
 
+// Kartopu hareketi: Rigidbody + kuvvet (AddForce) tabanlı.
+// Hedefe doğru sürekli itiş kuvveti uygular; hız, kütle ve çarpışma Unity fiziğinden gelir.
+[RequireComponent(typeof(Rigidbody))]
 public class Momentum : MonoBehaviour
 {
-    public float mass = 1f;
-    public Transform target; // hedefe doğru uygulanan kuvvet büyüklüğü
-    public Vector3 momentum;
+    public Transform target;          // kovalanan hedef (Spawner atar)
 
-    public Rigidbody rb;
-    // asıl durum değişkeni
+    [Header("Kuvvet")]
+    public float thrust = 20f;        // hedefe doğru uygulanan itiş kuvveti (N). İvme = thrust / kütle
+    public float maxSpeed = 8f;       // hız sınırı (sürü hızı)
 
-    public Vector3 Velocity => momentum / mass;
-    public float Speed => Velocity.magnitude;
+    [HideInInspector] public Rigidbody rb;
 
-    public float thrust = 2f;
+    private float fixedY;             // plane üzerindeki yükseklik, Y ekseninde sabit kalır
 
-    private float fixedY; // plane üzerindeki yükseklik, Y ekseninde sabit kalır
+    public float Mass => rb.mass;
+    public Vector3 Velocity => rb.linearVelocity;
+    public Vector3 MomentumVector => rb.mass * rb.linearVelocity; // p = m·v
+    public float Speed => rb.linearVelocity.magnitude;
 
     void Awake()
     {
-        rb = gameObject.GetComponent<Rigidbody>();
-        if (rb != null) rb.useGravity = false; // düşmesin
+        rb = GetComponent<Rigidbody>();
+        rb.useGravity = false;                                    // düşmesin
+        rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+        rb.interpolation = RigidbodyInterpolation.Interpolate;
     }
 
     void Start()
@@ -27,32 +33,41 @@ public class Momentum : MonoBehaviour
         // Start, Spawner yeri plane'e oturttuktan sonra çalışır
         fixedY = transform.position.y;
     }
-    
-    void Update()
+
+    void FixedUpdate()
     {
-        float dt = Time.deltaTime;
-        
-        // Sadece plane üzerinde (XZ) hareket et
-        Vector3 toTarget = target.position - transform.position;
-        toTarget.y = 0f;
-        Vector3 direction = toTarget.normalized;
-        
-        momentum = direction*thrust*mass;
-        
-        
-        Vector3 pos = transform.position + Velocity * dt;
-        pos.y = fixedY; // Y'de sabit
-        transform.position = pos;
+        if (target != null)
+        {
+            // Sadece plane üzerinde (XZ) hedefe doğru it
+            Vector3 toTarget = target.position - rb.position;
+            toTarget.y = 0f;
+            rb.AddForce(toTarget.normalized * thrust, ForceMode.Force);
+        }
+
+        // Hız sınırı
+        Vector3 v = rb.linearVelocity;
+        v.y = 0f;
+        if (v.sqrMagnitude > maxSpeed * maxSpeed) v = v.normalized * maxSpeed;
+        rb.linearVelocity = v;
+
+        // Y'de sabit (Inspector'dan Freeze Position işaretlemek editörü çökertiyor, kodla yapıyoruz)
+        Vector3 p = rb.position;
+        p.y = fixedY;
+        rb.position = p;
     }
 
-    // Tamamen inelastik çarpışma: yapışıp birleşirler
+    // Tamamen inelastik çarpışma: yapışıp birleşirler, momentum korunur
     public void Absorb(Momentum other)
     {
-        momentum += other.momentum;   // momentum korunur
-        mass += other.mass;           // kütleler toplanır
+        float totalMass = rb.mass + other.rb.mass;
+        rb.linearVelocity = (MomentumVector + other.MomentumVector) / totalMass; // p korunur
+        rb.mass = totalMass;
+
+        // Hacim korunur: r³ toplanır
+        float s = Mathf.Pow(Mathf.Pow(transform.localScale.x, 3f) + Mathf.Pow(other.transform.localScale.x, 3f), 1f / 3f);
+        transform.localScale = Vector3.one * s;
+
         Destroy(other.gameObject);
-        
-        gameObject.transform.localScale += other.transform.localScale;
     }
 
     void OnCollisionEnter(Collision col)
@@ -64,7 +79,5 @@ public class Momentum : MonoBehaviour
             if (other != null && GetEntityId() < other.GetEntityId())
                 Absorb(other);
         }
-
-
     }
 }
