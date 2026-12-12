@@ -406,6 +406,61 @@ Transform:
   m_CorrespondingSourceObject: {fileID: 5807797189186988524, guid: 1fb9e9433327fd0459b09ba93b12593a, type: 3}
   m_PrefabInstance: {fileID: 615329356}
   m_PrefabAsset: {fileID: 0}
+--- !u!1 &1203851936
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1203851938}
+  - component: {fileID: 1203851937}
+  m_Layer: 0
+  m_Name: Pickups
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &1203851937
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1203851936}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0e48984d0c14e0d43a04fa0e12855614, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::PickupSpawner
+  floor: {fileID: 603582909}
+  prefabs:
+  - {fileID: 7072425598846117037, guid: a094792d998c39244a4bcf2112ff6d9c, type: 3}
+  - {fileID: 5318134297843753348, guid: 8d72bfa8195118b4bb95e3c56abe782d, type: 3}
+  - {fileID: 8318938145664054592, guid: e1c961ccb5f5a7d43b7a95b843d7f309, type: 3}
+  - {fileID: 1160303114164358157, guid: 23da43df2cd9f394b94553b9cf6026b7, type: 3}
+  - {fileID: 501389985611791479, guid: f133869306c242c4aa9581aef3e159db, type: 3}
+  copiesPerKind: 3
+  interval: 2
+  lifetime: 25
+  minPlayerDistance: 8
+--- !u!4 &1203851938
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1203851936}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &1390195635
 GameObject:
   m_ObjectHideFlags: 0
@@ -511,7 +566,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 3209675a0cc26954a838c70d99a83df2, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::CamFollow
-  player: {fileID: 0}
   actions: {fileID: -944628639613478452, guid: b9a32173dcdffa24da17f7894c17997d, type: 3}
   pitch: 90
   distances:
@@ -596,7 +650,7 @@ MonoBehaviour:
   startSpeed: 7
   speedPerSecond: 0.035
   maxHerdSpeed: 13
-  playerSpeedRatio: 0.8
+  playerSpeedRatio: 0.95
   playerMaxSpeed: 10
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
@@ -607,3 +661,4 @@ SceneRoots:
   - {fileID: 603582911}
   - {fileID: 615329356}
   - {fileID: 1579432174}
+  - {fileID: 1203851938}

@@ -11,12 +11,11 @@ public class HerdDirector : MonoBehaviour
 
     [Header("Sürü hızı (zamanla artar)")]
     public float startSpeed = 12f;
-
     public float speedPerSecond = 0.035f; // 3 dakikada yaklaşık +6
     public float maxHerdSpeed = 13f;
 
     [Header("Oyuncu hızı (sürüden yavaş, yakalanabilelim)")]
-    [Range(0.5f, 1f)] public float playerSpeedRatio = 0.8f;
+    [Range(0.5f, 1f)] public float playerSpeedRatio = 0.95f;
     public float playerMaxSpeed = 10f;
 
     public Transform Target { get; set; } // oyuncu (Spawner atar)
@@ -24,20 +23,15 @@ public class HerdDirector : MonoBehaviour
     public float AverageDistance { get; private set; }
     public float Elapsed => Time.time - startTime;
 
-    public float HerdSpeed => Mathf.Min(startSpeed + speedPerSecond * Elapsed + bonusSpeed, maxHerdSpeed);
+    public float HerdSpeed => Mathf.Min(startSpeed + speedPerSecond * Elapsed, maxHerdSpeed);
     public float PlayerSpeed => Mathf.Min(HerdSpeed * playerSpeedRatio, playerMaxSpeed);
 
     private float startTime;
-    private float bonusSpeed;
-
-    // Skor / birleşme kodu hızı ekstra artırmak isterse
-    public void AddSpeedBonus(float amount) { bonusSpeed += amount; }
 
     void OnEnable()
     {
         Instance = this;
         startTime = Time.time;
-        bonusSpeed = 0f;
     }
 
     void OnDisable()

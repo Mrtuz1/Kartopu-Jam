@@ -55,6 +55,7 @@ RECOVERING: sıfırdan ivmeİleri ile ivmelenir → hız sürüHızı'na ulaşı
 - **Sürü bağlılığı (boids):** komşuların ortalama yönüne hizalanma + komşu merkezine yaklaşma (~4 birim yarıçap) + topların birbirine girmemesi için hafif ayrılma. Duran toplar hızla toparlandığı ve bağlılık kuvveti sürüye geri çektiği için sürü kısa sürede yeniden toplanır.
 
 ### 3.3 Birleşme kuralı (çekirdek)
+> **Koddaki güncel kural (jam kararı):** iki top birbirine en az 4 b/sn hızla çarparsa **ve** toplam büyüklük 8 topu geçmiyorsa birleşir; duvar şartı yok (`Momentum`: `minMergeSpeed`, `maxMergeSize`). **Kreşendo:** 60 sn’de bir, 15 sn boyunca top hedefi birden yükselir (+20, +40, +60…, en fazla 150; `Spawner`). Aşağısı ilk tasarım.
 Bir top **sert yüzeye** (arena duvarı / ağaç / kaya vb.) çarptığında:
 1. Çarpma hızı (yüzey normali yönündeki hız) **≥ birleşmeEşiği** olmalı.
 2. Çarpan topla **temasta olan** (birbirine değen) **aynı kademeli** ve **cooldown'da olmayan** toplar aranır.
@@ -90,23 +91,39 @@ Yarıçap = dünya birimi (SphereCollider). **Toplar küçük tutuldu:** en büy
 | Hareket (**kuvvet tabanlı**) | WASD / ok tuşları, XZ düzleminde. **Tuş = kuvvet:** hız yönünde `ileri = 14 b/sn²`, ters yönde `fren = 30 b/sn²`, hıza dik `yanal = 45 b/sn²`; tuş yokken sürtünme `20 b/sn²`. İleri giderken geri basınca önce frenler, durur, sonra geriye ivmelenir (cap'e ~1 sn); sağa/sola basınca yay çizerek döner. Tam hızda (13 b/sn) dönüş ≈ `45/13` rad/sn ≈ **200°/sn** (yavaşken çok daha keskin). Engele sürtünce hız düşer. Buz: tüm kuvvetler ×0.35. |
 | Toplarla fark | Tam hızda (skor 6000) dönüş hızı: T1 ≈ 58°/sn, T4 ≈ 36°/sn, T7 ≈ 18°/sn; oyuncu ≈ 200°/sn → **oyuncu 3.5–11× daha çevik**; yani sürü cap'i yüksek olsa da ani manevrayla kurtulabilirsin ama yön değiştirmeyi önceden planlamak gerekir. |
 | **Dash** | Space / Shift — 0.22 sn, hız ×2.2, hasar yok, bekleme ~1.2 sn. **Kuvvetten bağımsız anlık itki:** hız vektörünü anında basılan yöne çevirir (180° dahil); bitince hız korunur, ardından 0.3 sn yavaşlama (spam yok). Dash ani manevranın ana aracı — yüksek hızda düz kaçış yetmez, dönmek için dash gerekir. |
-| **Can = hız** | Kalp yok. Kartopu çarpınca hız, topun seviyesine göre düşer ve oyuncu geri itilir (tablo 3.6.1). **Hız %0 olursa oyun biter.** |
-| Hız geri kazanma | Yok (kaybedilen hız kalıcı). Karar verilmedi; denemek için `recoveryPerSecond`. |
+| **Can = hız** | Kalp yok. Kartopu çarpınca oyuncu geri itilir ve **geçici olarak** yavaşlar; yavaşlık topun seviyesine göredir (tablo 3.6.1). **Toparlanamadan hız %0 olursa oyun biter.** |
+| Hız geri kazanma | Son vuruştan 2 sn sonra başlar, saniyede %10 dolar (tam hıza kadar). |
 
 #### 3.6.1 Çarpma: yavaşlatma + knockback
 | Seviye | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
 |---|---|---|---|---|---|---|---|
-| Kaybedilen hız | %8 | %12 | %17 | %24 | %32 | %42 | %55 |
+| Yavaşlatma çarpanına eklenen | %8 | %12 | %17 | %24 | %32 | %42 | %55 |
 | Geri itme (b/sn) | 7 | 8.5 | 10 | 11.5 | 13 | 14.5 | 16 |
 
 - Seviye topun hacminden gelir: 1 top = 1, 2 top = 2, 4 top = 3, 8 top = 4 …
+- **Max hız = normal × (1 − çarpan).** Vuruşlar çarpana eklenir; anlık hız ayrıca yüzdeyle kesilmez.
 - Geri itme 0.25 sn sürer, bu sırada tuşlar etkisizdir.
-- Vuruştan sonra 1 sn tekrar yavaşlanmaz; çarpan top 0.6 sn durur.
+- Vuruştan sonra 1 sn tekrar yavaşlanmaz; çarpan top kaybolur (havuza döner).
 - **Duran (sersemlemiş) top zarar vermez.** Duvara çaktırmak böylece kaçış penceresi de açar.
 - Dash sırasında çarpma sayılmaz.
-- Risk: yavaşlayan oyuncu daha kolay yakalanır (ölüm sarmalı). Playtestte bakılacak; çare olarak birleşme başına biraz hız geri verilebilir.
+- Risk: yavaşlayan oyuncu daha kolay yakalanır (ölüm sarmalı). Playtestte bakılacak; ayar: `slowDuration`, `recoveryPerSecond`.
 
 Kod: `Assets/_Project/Scripts/Player/SnowballDamage.cs` (değerler Inspector'da).
+
+#### 3.6.2 Power-up ve anti’ler (kodda)
+Haritanın rastgele yerlerinde 2 sn’de bir çıkar, alınmazsa 25 sn’de kaybolur. Power-up’ı yalnızca oyuncu alır; anti’yi kartopu da tetikler.
+
+| Kutu | Tür | Sen alırsan | Kartopu alırsa |
+|---|---|---|---|
+| TURBO (yeşil) | power-up | 4 sn hız ×1.5 | içinden geçer |
+| DONDUR (mavi) | power-up | tüm toplar 2.5 sn donar | içinden geçer |
+| IŞINLAN (mor) | power-up | uzak köşeye ışınlanırsın, 3 sn hız ×0.35 | içinden geçer |
+| ÇAMUR (kahverengi) | anti | 3 sn hız ×0.5 | o top ×2.5 hızla sana fırlar |
+| ÖFKE (kırmızı) | anti | tüm toplar 4 sn ×1.4 hızlanır | aynısı |
+
+**Oyun sonu:** 60. sn’den sonra sürü ile oyuncunun arasına ek ÇAMUR çıkar; 4 sn’de bir ile başlar, 180. sn’de 0,8 sn’de bire iner (`PickupSpawner`, “Oyun sonu” alanları).
+
+Kod: `Scripts/PowerUps/`; değerler `Prefabs/Pickups/` içindeki prefab’larda.
 
 ### 3.7 Skor, kombo, Çığ
 - Skor: kademe skoru × kombo çarpanı. **Kombo:** önceki birleşmenin 3 sn içinde yeni birleşme → kombo +1, çarpan `1 + 0.25 × kombo`. Hiç birleşme olmadan 3 sn → kombo sıfırlanır.

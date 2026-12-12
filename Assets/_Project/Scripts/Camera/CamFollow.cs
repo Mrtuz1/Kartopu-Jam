@@ -5,7 +5,6 @@ using UnityEngine.InputSystem;
 // C (gamepad: Y/Üçgen) ile yakınlık seviyeleri arasında geçer.
 public class CamFollow : MonoBehaviour
 {
-    [SerializeField] private GameObject player;
     [SerializeField] private InputActionAsset actions; // PlayerControls.inputactions
 
     [Header("Görünüm")]
@@ -16,8 +15,9 @@ public class CamFollow : MonoBehaviour
     [Tooltip("Takip yumuşaklığı (saniye). 0 = anında.")]
     [SerializeField] private float smoothTime = 0.08f;
 
+    private GameObject player; // Spawner SetPlayer ile verir
     private InputAction cycleCamera;
-    private int index = 0;
+    private int index;
     private Vector3 velocity;
     private bool snapped;
 

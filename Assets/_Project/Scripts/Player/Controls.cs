@@ -9,11 +9,10 @@ using UnityEngine.InputSystem;
 public class Controls : MonoBehaviour
 {
     [Header("Hareket (ivme, m/s²)")]
-    public float acceleration = 2.75f;  // gittiği yönde hızlanma (kartopu: 8)
+    public float acceleration = 20f;  // gittiği yönde hızlanma (kartopu: 8). Oyunda Player prefab'ındaki değer geçerli!
     public float brakeAcceleration = 30f; // ters yöne basınca: önce fren, sonra geri hızlanma
     public float turnAcceleration = 30f;  // yana dönüş; hız arttıkça daha geniş döner
     public float idleBrake = 16f;         // tuş bırakılınca yavaşlama
-    public float maxSpeed = 6f;           // sadece sahnede HerdDirector yoksa kullanılır
 
     [Header("Dash")]
     public float dashDuration = 0.22f;
@@ -21,10 +20,19 @@ public class Controls : MonoBehaviour
     public float dashCooldown = 1.2f;
 
     public bool IsDashing => dashTimer > 0f;
-    public float DashReady => 1f - Mathf.Clamp01(cooldownTimer / dashCooldown); // 1 = hazır (UI için)
 
     // Kartopu çarpınca (SnowballDamage) hız bu oranla düşer: 1 = tam hız, 0 = duruyor
     public float SpeedMultiplier { get; set; } = 1f;
+
+    // Power-up / anti: süreli max hız çarpanı (yeni etki eskisinin yerine geçer)
+    public void ApplySpeedEffect(float multiplier, float duration)
+    {
+        effectMultiplier = multiplier;
+        effectTimer = duration;
+    }
+
+    private float effectMultiplier = 1f;
+    private float effectTimer;
 
     [Header("Girdi")]
     [Range(0f, 0.5f)] public float deadzone = 0.15f; // gamepad analog ölü bölge
@@ -93,8 +101,9 @@ public class Controls : MonoBehaviour
         rb.rotation = Quaternion.Euler(0f, rb.rotation.eulerAngles.y, 0f);
 
         float dt = Time.fixedDeltaTime;
-        float speed = HerdDirector.Instance != null ? HerdDirector.Instance.PlayerSpeed : maxSpeed;
-        speed *= SpeedMultiplier;
+        float speed = HerdDirector.Instance.PlayerSpeed * SpeedMultiplier; // hız sınırı HerdDirector'da ayarlanır
+        effectTimer -= dt;
+        if (effectTimer > 0f) speed *= effectMultiplier;
         Vector3 vel = rb.linearVelocity;
         Vector3 flat = new Vector3(vel.x, 0f, vel.z);
 
@@ -125,33 +134,13 @@ public class Controls : MonoBehaviour
             return;
         }
 
-        if (input.sqrMagnitude > 0f)
-        {
-            // Analog yarım eğilirse ivme de yarım
-            Vector3 a = Steering.Acceleration(flat, input.normalized, acceleration, brakeAcceleration, turnAcceleration);
-            rb.AddForce(a * input.magnitude, ForceMode.Acceleration);
-        }
-        else if (flat.sqrMagnitude > 0.0001f)
-        {
-            // Tuş yok: hıza ters kuvvetle dur (bir karede hızı aşıp ters yöne geçmesin)
-            float decel = Mathf.Min(idleBrake, flat.magnitude / dt);
-            rb.AddForce(-flat.normalized * decel, ForceMode.Acceleration);
-        }
+        // Bu adımın sonunda ulaşılacak yatay hız: tuş varsa ivmelen (analog yarım eğilirse ivme de yarım),
+        // yoksa dur. Sınır sonuca uygulanır ki yüksek ivmede hız sınırı aşılmasın.
+        Vector3 next = input.sqrMagnitude > 0f
+            ? flat + Steering.Acceleration(flat, input.normalized, acceleration, brakeAcceleration, turnAcceleration) * (input.magnitude * dt)
+            : Vector3.MoveTowards(flat, Vector3.zero, idleBrake * dt);
 
-        // Yatay hız sınırı (Y'ye karışmıyoruz, yerçekimi serbest)
-        if (flat.sqrMagnitude > speed * speed)
-        {
-            flat = flat.normalized * speed;
-            rb.linearVelocity = new Vector3(flat.x, vel.y, flat.z);
-        }
-    }
-
-    void OnCollisionEnter(Collision nicole)
-    {
-        if (nicole.gameObject.CompareTag("Snowball"))
-        {
-            rb.velocity -= rb.velocity.normalized * 0.3f * nicole.gameObject.GetComponent<Momentum>().Mass;
-            Destroy(nicole.gameObject);
-        }
+        // Y'ye karışmıyoruz, yerçekimi serbest
+        rb.AddForce(Vector3.ClampMagnitude(next, speed) - flat, ForceMode.VelocityChange);
     }
 }

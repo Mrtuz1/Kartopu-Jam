@@ -4,6 +4,7 @@ using UnityEngine.Pool;
 // Oyuncuyu spawn'lar, sonra kartoplarını yönetir:
 //  - başlangıçta oyuncunun arkasında birkaç top,
 //  - top sayısı hedefin altına düştükçe aralıklarla yenisi (ne kadar azsa o kadar sık),
+//  - arada bir kreşendo: hedef birden yükselir, toplar peş peşe gelir; her seferinde daha büyük,
 //  - toplar Destroy edilmez, havuzdan alınıp geri verilir (object pooling).
 // Bu objenin konumu = oyuncunun doğacağı yer.
 public class Spawner : MonoBehaviour
@@ -20,24 +21,25 @@ public class Spawner : MonoBehaviour
 
     [Header("Dalga")]
     [SerializeField] private int startTarget = 20;      // başta sahnede olmasını istediğimiz top sayısı
-    [SerializeField] private int maxTarget = 60;
+    [SerializeField] private int maxTarget = 100;       // kreşendo dışındaki hedefin tavanı
     [SerializeField] private float secondsPerExtraBall = 4f; // hedef sayı bu kadar saniyede bir artar
     [SerializeField] private float maxInterval = 1.5f;  // eksik azken iki doğma arası
     [SerializeField] private float minInterval = 0.3f;  // eksik çokken iki doğma arası
     [SerializeField] private int ballsPerSpawn = 3;     // her doğmada kaç top gelsin
+
+    [Header("Kreşendo")]
+    [Min(1f)] [SerializeField] private float crescendoEvery = 60f; // bu kadar saniyede bir başlar
+    [SerializeField] private float crescendoDuration = 15f;
+    [SerializeField] private int crescendoBalls = 20;   // hedefe eklenen top; her seferinde bir kat daha (20, 40, 60...)
+    [SerializeField] private int maxBalls = 150;        // sahnedeki mutlak üst sınır; havuz bu kadar hazırlanır
 
     [Header("Doğma yeri (her zaman ekran dışı)")]
     [SerializeField] private float minSpawnDistance = 16f;
     [SerializeField] private float maxSpawnDistance = 45f;
     [SerializeField] private float despawnDistance = 60f; // çok geride kalan top havuza döner
 
-    [Header("Havuz")]
-    [SerializeField] private int prewarm = 70;
-
-    public Transform Player { get; private set; }
-
+    private Transform player;
     private ObjectPool<Momentum> pool;
-    private Transform holder;
     private Camera cam;
     private float groundY;
     private float ballRadius = 0.5f;
@@ -63,7 +65,7 @@ public class Spawner : MonoBehaviour
 
     void CreatePool()
     {
-        holder = new GameObject("Snowballs").transform;
+        Transform holder = new GameObject("Snowballs").transform; // hiyerarşi dağılmasın
 
         pool = new ObjectPool<Momentum>(
             createFunc: () =>
@@ -75,23 +77,20 @@ public class Spawner : MonoBehaviour
             actionOnGet: null, // konum verildikten sonra Spawn içinde açılır
             actionOnRelease: ball => ball.gameObject.SetActive(false),
             actionOnDestroy: ball => Destroy(ball.gameObject),
-            defaultCapacity: prewarm);
+            defaultCapacity: maxBalls);
 
         // Oyun içinde takılma olmasın diye topları baştan yarat
-        var temp = new Momentum[prewarm];
-        for (int i = 0; i < prewarm; i++) temp[i] = pool.Get();
+        var temp = new Momentum[maxBalls];
+        for (int i = 0; i < maxBalls; i++) temp[i] = pool.Get();
 
-        if (prewarm > 0)
-        {
-            Physics.SyncTransforms();
-            Collider col = temp[0].GetComponent<Collider>();
-            if (col != null) ballRadius = col.bounds.extents.y;
-        }
+        Physics.SyncTransforms();
+        Collider col = temp[0].GetComponent<Collider>();
+        if (col != null) ballRadius = col.bounds.extents.y;
 
-        for (int i = 0; i < prewarm; i++) pool.Release(temp[i]);
+        for (int i = 0; i < maxBalls; i++) pool.Release(temp[i]);
     }
 
-    public void SpawnPlayer()
+    void SpawnPlayer()
     {
         GameObject p = Instantiate(playerPrefab, transform.position, transform.rotation);
         Collider col = p.GetComponent<Collider>();
@@ -104,9 +103,8 @@ public class Spawner : MonoBehaviour
             pos.y = groundY + (pos.y - col.bounds.min.y);
             p.transform.position = pos;
         }
-        Player = p.transform;
-
-        if (HerdDirector.Instance != null) HerdDirector.Instance.Target = Player;
+        player = p.transform;
+        HerdDirector.Instance.Target = player;
 
         // Kamera oyuncuyu takip etsin
         CamFollow follow = FindFirstObjectByType<CamFollow>();
@@ -115,9 +113,9 @@ public class Spawner : MonoBehaviour
 
     void SpawnStartingSnowballs()
     {
-        Vector3 forward = Vector3.ProjectOnPlane(Player.forward, Vector3.up).normalized;
-        Vector3 right = Vector3.ProjectOnPlane(Player.right, Vector3.up).normalized;
-        Vector3 back = Player.position - forward * distanceBehind;
+        Vector3 forward = Vector3.ProjectOnPlane(player.forward, Vector3.up).normalized;
+        Vector3 right = Vector3.ProjectOnPlane(player.right, Vector3.up).normalized;
+        Vector3 back = player.position - forward * distanceBehind;
 
         int rowSize = Mathf.Max(1, perRow);
         for (int i = 0; i < count; i++)
@@ -132,18 +130,17 @@ public class Spawner : MonoBehaviour
         }
     }
 
-    public Momentum Spawn(Vector3 position)
+    void Spawn(Vector3 position)
     {
         Momentum ball = pool.Get();
         ball.transform.position = position;
         ball.gameObject.SetActive(true);
-        ball.ResetState(position, Player);
-        return ball;
+        ball.ResetState(position, player);
     }
 
     void Update()
     {
-        if (Player == null || pool == null) return; // pool: oyun açıkken yeniden derlenirse boşalır
+        if (player == null || pool == null) return; // pool: oyun açıkken yeniden derlenirse boşalır
 
         SpawnWave();
 
@@ -157,8 +154,13 @@ public class Spawner : MonoBehaviour
 
     void SpawnWave()
     {
-        float elapsed = HerdDirector.Instance != null ? HerdDirector.Instance.Elapsed : Time.timeSinceLevelLoad;
+        float elapsed = HerdDirector.Instance.Elapsed;
         int target = Mathf.Min(startTarget + (int)(elapsed / secondsPerExtraBall), maxTarget);
+
+        int wave = (int)(elapsed / crescendoEvery); // kaçıncı kreşendo (0 = henüz yok)
+        bool crescendo = wave > 0 && elapsed - wave * crescendoEvery < crescendoDuration;
+        if (crescendo) target = Mathf.Min(target + wave * crescendoBalls, maxBalls);
+
         int alive = Momentum.Active.Count;
 
         if (alive >= target)
@@ -167,14 +169,14 @@ public class Spawner : MonoBehaviour
             return;
         }
 
-        // Ne kadar az top kaldıysa o kadar sık doğar
+        // Ne kadar az top kaldıysa o kadar sık doğar; kreşendoda en sık aralık ve iki kat top
         float missing = 1f - alive / (float)target;
-        float interval = Mathf.Lerp(maxInterval, minInterval, missing);
+        float interval = crescendo ? minInterval : Mathf.Lerp(maxInterval, minInterval, missing);
 
         spawnTimer += Time.deltaTime;
         if (spawnTimer < interval) return;
 
-        int batch = Mathf.Min(ballsPerSpawn, target - alive);
+        int batch = Mathf.Min(crescendo ? ballsPerSpawn * 2 : ballsPerSpawn, target - alive);
         int spawned = 0;
         for (int i = 0; i < batch; i++)
         {
@@ -194,9 +196,9 @@ public class Spawner : MonoBehaviour
         float margin = ballRadius + 1f;
 
         float baseAngle = Random.Range(0f, 360f);
-        if (HerdDirector.Instance != null && Momentum.Active.Count > 0)
+        if (Momentum.Active.Count > 0)
         {
-            Vector3 toHerd = HerdDirector.Instance.Centroid - Player.position;
+            Vector3 toHerd = HerdDirector.Instance.Centroid - player.position;
             baseAngle = Mathf.Atan2(toHerd.x, toHerd.z) * Mathf.Rad2Deg;
         }
 
@@ -204,7 +206,7 @@ public class Spawner : MonoBehaviour
         {
             float cone = attempt < 12 ? 60f : 180f; // bulamazsa her yöne bak
             float angle = baseAngle + Random.Range(-cone, cone);
-            Vector3 p = Player.position
+            Vector3 p = player.position
                         + Quaternion.Euler(0f, angle, 0f) * Vector3.forward
                         * Random.Range(minSpawnDistance, maxSpawnDistance);
             p.y = groundY + ballRadius;
@@ -237,7 +239,7 @@ public class Spawner : MonoBehaviour
             Momentum ball = Momentum.Active[i];
             Vector3 p = ball.transform.position;
             bool fell = p.y < groundY - 5f;
-            bool tooFar = Vector3.Distance(p, Player.position) > despawnDistance && !IsOnScreen(p);
+            bool tooFar = Vector3.Distance(p, player.position) > despawnDistance && !IsOnScreen(p);
             if (fell || tooFar) ball.Despawn();
         }
     }

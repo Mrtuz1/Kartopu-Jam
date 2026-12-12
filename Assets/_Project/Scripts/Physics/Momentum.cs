@@ -19,8 +19,6 @@ public class Momentum : MonoBehaviour
     public float brakeMultiplier = 1.5f;
     [Tooltip("Dönüş ivmesi. Dönüş hızı = bu / hız: hızlandıkça daha geniş döner.")]
     public float turnAcceleration = 12f;
-    [Tooltip("Sürü hızına göre bu topun çarpanı.")]
-    public float speedMultiplier = 1f;
 
     [Header("Sürü")]
     [Tooltip("Geride kalan top en fazla bu oranda hızlanır (0.35 = %35).")]
@@ -33,6 +31,10 @@ public class Momentum : MonoBehaviour
     public float cohesion = 0.5f;
 
     [Header("Birleşme")]
+    [Tooltip("Toplar birbirine en az bu hızla çarparsa birleşir. Sürüde yan yana değmek birleştirmez.")]
+    public float minMergeSpeed = 4f;
+    [Tooltip("Birleşen top en fazla bu kadar küçük toptan oluşur (8 = 4. seviye).")]
+    public int maxMergeSize = 8;
     public float massGrowth = 1.15f;  // birleşince kütle = büyük olanın kütlesi × bu (toplanmaz)
     public float maxMass = 3f;        // kütle üst sınırı, çok ağırlaşıp sıkışmasınlar
 
@@ -40,15 +42,16 @@ public class Momentum : MonoBehaviour
     public Action<Momentum> release;  // havuza geri verme (Spawner atar)
 
     public float Mass => rb.mass;
-    public Vector3 Velocity => rb.linearVelocity;
     public Vector3 MomentumVector => rb.mass * rb.linearVelocity; // p = m·v
-    public float Speed => rb.linearVelocity.magnitude;
     public bool IsStunned => stunTimer > 0f;
+    public float Size => Mathf.Pow(transform.localScale.x / startScale.x, 3f); // kaç küçük toptan oluştuğu
 
     private Collider col;
     private Vector3 startScale;
     private float startMass;
     private float stunTimer;
+    private float boost = 1f;
+    private float boostTimer;
 
     void Awake()
     {
@@ -78,12 +81,31 @@ public class Momentum : MonoBehaviour
         rb.angularVelocity = Vector3.zero;
         target = newTarget;
         stunTimer = 0f;
+        boostTimer = 0f;
+    }
+
+    // Anti etkiler: süreli hız ve ivme çarpanı
+    public void Boost(float multiplier, float seconds)
+    {
+        boost = multiplier;
+        boostTimer = seconds;
+    }
+
+    // Boost'la birlikte hedefe doğru anında fırlat
+    public void Charge(float multiplier, float seconds)
+    {
+        Boost(multiplier, seconds);
+        Vector3 toTarget = target.position - rb.position;
+        toTarget.y = 0f;
+        Vector3 velocity = toTarget.normalized * (HerdDirector.Instance.HerdSpeed * multiplier);
+        rb.linearVelocity = new Vector3(velocity.x, rb.linearVelocity.y, velocity.z);
     }
 
     // Çarpma kuralı için: topu durdurur, süre bitince sıfırdan ivmelenir
     public void Stun(float seconds)
     {
         stunTimer = seconds;
+        boostTimer = 0f;
         rb.linearVelocity = new Vector3(0f, rb.linearVelocity.y, 0f);
         rb.angularVelocity = Vector3.zero;
     }
@@ -105,8 +127,10 @@ public class Momentum : MonoBehaviour
         }
 
         HerdDirector herd = HerdDirector.Instance;
-        float herdSpeed = herd != null ? herd.HerdSpeed : 8f;
-        float cap = herdSpeed * speedMultiplier;
+        float herdSpeed = herd.HerdSpeed;
+        boostTimer -= Time.fixedDeltaTime;
+        float speedScale = boostTimer > 0f ? boost : 1f;
+        float cap = herdSpeed * speedScale;
 
         Vector3 v = rb.linearVelocity;
         Vector3 flat = new Vector3(v.x, 0f, v.z);
@@ -118,7 +142,7 @@ public class Momentum : MonoBehaviour
             float distance = toTarget.magnitude;
             Vector3 want = toTarget.normalized;
 
-            if (herd != null && Active.Count > 1)
+            if (Active.Count > 1)
             {
                 // Lastik bant: sürüden geride kalan hızlanır, öndeki yavaşlar
                 float behind = distance - herd.AverageDistance;
@@ -135,8 +159,7 @@ public class Momentum : MonoBehaviour
             }
 
             float agility = Mathf.Sqrt(startMass / Mathf.Max(0.1f, rb.mass)); // ağır top daha hantal
-            float startSpeed = herd != null ? herd.startSpeed : 8f;
-            float forward = acceleration * (herdSpeed / startSpeed) * agility;
+            float forward = acceleration * (herdSpeed / herd.startSpeed) * agility * speedScale;
 
             Vector3 a = Steering.Acceleration(flat, want, forward, forward * brakeMultiplier, turnAcceleration * agility);
             rb.AddForce(a, ForceMode.Acceleration);
@@ -169,7 +192,7 @@ public class Momentum : MonoBehaviour
         // Boyut: hacim korunur (r³ toplanır)
         float oldScale = transform.localScale.x;
         float newScale = Mathf.Pow(Mathf.Pow(oldScale, 3f) + Mathf.Pow(other.transform.localScale.x, 3f), 1f / 3f);
-        float extentsBefore = GetComponent<Collider>().bounds.extents.y; // büyümeden önceki yarıçap
+        float extentsBefore = col.bounds.extents.y; // büyümeden önceki yarıçap
         transform.localScale = Vector3.one * newScale;
 
         // Büyüyen top zemine gömülmesin: yarıçap farkı kadar yukarı kaldır
@@ -178,13 +201,15 @@ public class Momentum : MonoBehaviour
         other.Despawn(); // Destroy yerine havuza
     }
 
-    void OnCollisionEnter(Collision col)
+    void OnCollisionEnter(Collision collision)
     {
-        if (col.gameObject.CompareTag("Snowball"))
+        if (collision.gameObject.CompareTag("Snowball"))
         {
-            var other = col.gameObject.GetComponent<Momentum>();
+            var other = collision.gameObject.GetComponent<Momentum>();
             // İki taraf da çağırmasın diye sadece birinde çalıştır
-            if (other != null && GetEntityId() < other.GetEntityId())
+            if (other != null && GetEntityId() < other.GetEntityId()
+                && collision.relativeVelocity.magnitude >= minMergeSpeed // yavaş temas yapıştırmaz
+                && Size + other.Size <= maxMergeSize + 0.01f)            // boyut sınırı
                 Absorb(other);
         }
     }
