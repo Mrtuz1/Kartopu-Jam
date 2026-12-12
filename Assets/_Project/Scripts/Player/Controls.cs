@@ -58,6 +58,7 @@ public class Controls : MonoBehaviour
     // Geri itme: kısa süre tuşlar ve hız sınırı devre dışı
     public void Knockback(Vector3 velocity, float duration)
     {
+        if (rb.isKinematic) return; // sinematik: oyuncu sabit tutuluyor
         rb.linearVelocity = new Vector3(velocity.x, Mathf.Max(velocity.y, rb.linearVelocity.y), velocity.z);
         knockbackTimer = duration;
         dashTimer = 0f;
@@ -95,7 +96,7 @@ public class Controls : MonoBehaviour
             SnowFX.Burst(transform.position + Vector3.down * 0.6f - dashDirection * 0.4f, 2);
         }
 
-        if (GameMenu.BlocksInput)
+        if (GameMenu.BlocksInput || GameProgress.Frozen)
         {
             input = Vector3.zero;
             dashQueued = false;
@@ -114,6 +115,8 @@ public class Controls : MonoBehaviour
 
     void FixedUpdate()
     {
+        if (rb.isKinematic) return; // sinematik: BossFight tutuyor
+
         // Rotation constraint'i Inspector'dan işaretlemek editörü çökertiyor;
         // X/Z dönüşünü kodla kilitliyoruz (sadece Y etrafında dönebilir).
         rb.angularVelocity = Vector3.zero;
@@ -144,6 +147,7 @@ public class Controls : MonoBehaviour
                 dashTimer = dashDuration;
                 cooldownTimer = dashCooldown;
                 SnowFX.Burst(transform.position + Vector3.down * 0.5f, 12);
+                Sfx.Play(Sfx.Id.Dash, 0.7f);
             }
         }
 
@@ -157,9 +161,11 @@ public class Controls : MonoBehaviour
 
         // Bu adımın sonunda ulaşılacak yatay hız: tuş varsa ivmelen (analog yarım eğilirse ivme de yarım),
         // yoksa dur. Sınır sonuca uygulanır ki yüksek ivmede hız sınırı aşılmasın.
+        // Oyun hızlandıkça ivme ve dönüş de artar, kontrol ağırlaşmasın
+        float quick = Mathf.Lerp(1f, HerdDirector.Instance.SpeedScale, 0.7f);
         Vector3 next = input.sqrMagnitude > 0f
-            ? flat + Steering.Acceleration(flat, input.normalized, acceleration, brakeAcceleration, turnAcceleration) * (input.magnitude * dt)
-            : Vector3.MoveTowards(flat, Vector3.zero, idleBrake * dt);
+            ? flat + Steering.Acceleration(flat, input.normalized, acceleration * quick, brakeAcceleration * quick, turnAcceleration * quick) * (input.magnitude * dt)
+            : Vector3.MoveTowards(flat, Vector3.zero, idleBrake * quick * dt);
 
         // Y'ye karışmıyoruz, yerçekimi serbest
         rb.AddForce(Vector3.ClampMagnitude(next, speed) - flat, ForceMode.VelocityChange);

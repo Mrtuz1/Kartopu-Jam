@@ -10,6 +10,7 @@ GameObject:
   m_Component:
   - component: {fileID: 7682059198351075957}
   - component: {fileID: 1680398801750874698}
+  - component: {fileID: 8244463218367159137}
   m_Layer: 0
   m_Name: Obstacle_Bush3
   m_TagString: Block
@@ -56,6 +57,20 @@ CapsuleCollider:
   m_Height: 4.0448565
   m_Direction: 1
   m_Center: {x: 0, y: 1.2, z: 0}
+--- !u!114 &8244463218367159137
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7140804513802577480}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0fe4980b03d50b34cb6fa001d9940bc1, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Breakable
+  health: 1
+  isBuilding: 0
 --- !u!1 &7863884664421387830
 GameObject:
   m_ObjectHideFlags: 0

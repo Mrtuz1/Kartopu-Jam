@@ -78,6 +78,29 @@ public class CamFollow : MonoBehaviour
         Shader.SetGlobalVector(PlayerViewId, Vector4.zero);
     }
 
+    private float shakeAmount;
+    private float shakeUntil;
+    private bool framed;      // sinematikte sabit bir noktaya bakar
+    private Vector3 framePoint;
+    private float frameDistance;
+
+    // Çığ, bina yıkılması gibi anlar
+    public void Shake(float amount, float seconds)
+    {
+        if (Time.time < shakeUntil && shakeAmount > amount) return;
+        shakeAmount = amount;
+        shakeUntil = Time.time + seconds;
+    }
+
+    public void Frame(Vector3 point, float distance)
+    {
+        framed = true;
+        framePoint = point;
+        frameDistance = distance;
+    }
+
+    public void Release() { framed = false; }
+
     // Spawner oyuncuyu doğurunca kameraya hedefi buradan verir
     public void SetPlayer(GameObject newPlayer)
     {
@@ -99,9 +122,9 @@ public class CamFollow : MonoBehaviour
         if (player == null || distances.Length == 0) return;
 
         Quaternion rot = Quaternion.Euler(pitch, 0f, 0f);
-        Vector3 goal = player.position + Vector3.back * screenOffset;
+        Vector3 goal = framed ? framePoint : player.position + Vector3.back * screenOffset;
         goal.y = groundHeight; // oyuncu havaya fırlayınca kamera yükselmesin, sıçrama belli olsun
-        bool dashing = controls != null && controls.IsDashing;
+        bool dashing = !framed && controls != null && controls.IsDashing;
         float dt = Time.deltaTime;
 
         if (!snapped)
@@ -114,16 +137,24 @@ public class CamFollow : MonoBehaviour
         {
             // Dash'te kamera hemen yetişmez; sonra yavaşça normale döner
             lagTime = dashing ? dashFollowTime : Mathf.MoveTowards(lagTime, followTime, dt * 0.4f);
-            focus = Vector3.SmoothDamp(focus, goal, ref focusVelocity, lagTime);
-            focus = goal + Vector3.ClampMagnitude(focus - goal, maxLag);
+            focus = Vector3.SmoothDamp(focus, goal, ref focusVelocity, framed ? 0.5f : lagTime);
+            if (!framed) focus = goal + Vector3.ClampMagnitude(focus - goal, Mathf.Max(maxLag, (focus - goal).magnitude - 30f * dt));
 
             fovKick = Mathf.MoveTowards(fovKick, dashing ? dashFovKick : 0f, dt * (dashing ? 60f : 18f));
-            extra = Mathf.SmoothDamp(extra, ExtraDistance(), ref extraVelocity, 0.9f);
+            // Sinematikte verilen uzaklığa süzül, oyunda sürünün yayılmasına göre geri çekil
+            float wanted = framed ? frameDistance - Distance : ExtraDistance();
+            extra = Mathf.SmoothDamp(extra, wanted, ref extraVelocity, framed ? 0.5f : 0.9f);
         }
 
-        cam.fieldOfView = baseFov + fovKick;
+        // Oyun hızlandıkça görüş açısı genişler: hız hissi
+        HerdDirector herd = HerdDirector.Instance;
+        float speedFov = herd != null ? Mathf.Clamp((herd.HerdSpeed - herd.startSpeed) * 1.5f, 0f, 10f) : 0f;
+        cam.fieldOfView = baseFov + fovKick + speedFov;
         transform.rotation = rot;
         transform.position = focus - rot * Vector3.forward * (Distance + extra);
+        if (Time.time < shakeUntil)
+            transform.position += (transform.right * (Mathf.PerlinNoise(Time.time * 25f, 0f) - 0.5f)
+                                 + transform.up * (Mathf.PerlinNoise(0f, Time.time * 25f) - 0.5f)) * (shakeAmount * 2f);
 
         // Oyuncuyu kapatan engeller seyrelsin (bkz. Clay.shader)
         Vector3 chest = player.position + Vector3.up * 0.5f;
@@ -151,15 +182,15 @@ public class CamFollow : MonoBehaviour
     // Uzakta birleşen toplar gözden kaçmasın: ekran dışındakiler kenarda nokta olarak görünür
     void OnGUI()
     {
-        if (Event.current.type != EventType.Repaint || player == null || GameMenu.IsOpen) return;
+        if (Event.current.type != EventType.Repaint || player == null || GameMenu.IsOpen || GameProgress.Frozen) return;
         if (marker == null) marker = CreateDot(64);
 
         float unit = Screen.height / 1080f;
         float margin = 28f * unit;
         foreach (Momentum ball in Momentum.Active)
         {
-            float size = ball.Size;
-            if (size < 1.5f) continue;
+            int size = ball.Size;
+            if (size < 2) continue;
 
             Vector3 v = cam.WorldToViewportPoint(ball.transform.position);
             if (v.z > 0f && v.x > 0f && v.x < 1f && v.y > 0f && v.y < 1f) continue;
@@ -171,7 +202,9 @@ public class CamFollow : MonoBehaviour
 
             float x = Mathf.Clamp((0.5f + dir.x) * Screen.width, margin, Screen.width - margin);
             float y = Mathf.Clamp((0.5f - dir.y) * Screen.height, margin, Screen.height - margin);
-            float r = (7f + 2f * size) * unit;
+            if (y < 110f * unit && (x < 420f * unit || Mathf.Abs(x - Screen.width * 0.5f) < 200f * unit))
+                y = 110f * unit; // hız çubuğunun ve tier göstergesinin üstüne binmesin
+            float r = (7f + 2f * Mathf.Min(size, 12)) * unit;
 
             GUI.color = new Color(0.1f, 0.2f, 0.4f, 0.85f);
             GUI.DrawTexture(new Rect(x - r - 3f * unit, y - r - 3f * unit, (r + 3f * unit) * 2f, (r + 3f * unit) * 2f), marker);

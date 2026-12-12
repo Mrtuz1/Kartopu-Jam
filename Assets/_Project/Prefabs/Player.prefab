@@ -179,18 +179,19 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::SnowballDamage
   speedLoss:
-  - 0.08
-  - 0.12
-  - 0.17
+  - 0.06
+  - 0.09
+  - 0.13
+  - 0.18
   - 0.24
   - 0.32
   - 0.42
-  - 0.55
-  slowDuration: 2
-  recoveryPerSecond: 0.1
+  slowDuration: 1.5
+  recoveryPerSecond: 0.14
   knockbackSpeed: 11
   knockbackPerLevel: 2
   knockUpSpeed: 8
   knockUpPerLevel: 0.5
   knockbackDuration: 0.45
-  invulnerability: 1
+  invulnerability: 1.3
+  bumpSlow: 0

@@ -151,6 +151,17 @@ public class GameMenu : MonoBehaviour
         selectAfter = Time.unscaledTime + 0.6f; // dash tuşuna basarken ekran kaçmasın
     }
 
+    // Boss yenildi (BossFight çağırır): oyun sonu ekranı, başlığı "kazandın"
+    public void ShowWin(string detail)
+    {
+        Text title = gameOverPanel.GetComponentInChildren<Text>(true); // paneldeki ilk yazı başlık
+        title.text = "KAZANDIN!\n<size=44>" + detail + "</size>";
+        title.horizontalOverflow = HorizontalWrapMode.Overflow;
+        var layout = title.GetComponent<LayoutElement>();
+        if (layout != null) layout.preferredHeight = 290f; // iki satır düğmelere binmesin
+        ShowGameOver();
+    }
+
     // ---
 
     void OpenSubPanel(GameObject panel)

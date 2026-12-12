@@ -22,11 +22,11 @@ Yeni bir tier ilk kez oluşunca çığ düşer. Sayılar başlangıç değeridir
 |---|---|---|---|---|---|
 | 1 | 1 | 72 | 20 | 40 | 7 |
 | 2 | 2 | 64 | 26 | 34 | 8 |
-| 3 | 4 | 56 | 32 | 28 | 9 |
-| 4 | 7 | 48 | 38 | 22 | 10 |
-| 5 | 11 | 42 | 44 | 18 | 11 |
-| 6 | 16 | 36 | 50 | 14 | 12 |
-| 7 | 24 | 36 | final | 5 bina | boss |
+| 3 | 4 | 56 | 26 | 28 | 9 |
+| 4 | 7 | 48 | 22 | 22 | 10 |
+| 5 | 11 | 42 | 20 | 17 | 11 |
+| 6 | 16 | 36 | 18 | 13 | 12 |
+| 7 | 24 | 36 | final | faza göre | boss |
 
 Oyuncu hızı = sürü × 0,95 (bugünkü oran). Bugünkü 10'luk oyuncu tavanı kalkar. İvme, dönüş ve dash de hızla birlikte ölçeklenir.
 
@@ -38,7 +38,13 @@ Oyuncu hızı = sürü × 0,95 (bugünkü oran). Bugünkü 10'luk oyuncu tavanı
 
 **Kırılan engel.** Dayanıklılık: çalı 1, ağaç ve kardan adam 3, iglo 5. T4 ve üstü top tek vuruşta yıkar. Çarpan top her durumda durur, yani birleşme fırsatı kalır. Yıkılanın yerine 4 sn sonra ekran dışında yenisi kardan yükselir.
 
-**Final.** T7 oluşunca siyah şeritler iner, tüm toplar merkezde tek dev topa birleşir (4 sn, dash ile geçilebilir), 5 bina yükselir. Boss döngüsü: 1 sn açıkça nişan alır, düz hücum eder (az döner), oyuncu kaçar. Binaya çarparsa bina yıkılır, boss bir boy küçülür, 2-3 küçük top saçar ve 1,5 sn sersemler. Dağa çarparsa yalnız sersemler. 5. binada dağılır: **kazandın**, süre ve en iyi süre yazılır. Bina biterse yenisi çıkar.
+**Final.** T7 oluşunca siyah şeritler iner, tüm toplar merkezde tek dev topa birleşir (dash ile geçilebilir), oyuncu tam hızla başlar. Üç faz, her fazın başında hız yenilenir:
+
+1. **Hücum.** Arenada tek bina çıkar. Boss 1,3 sn nişan alır, düz hücum eder; hücumu binaya çarptır. 3 isabet. Dağa çarparsa yalnız sersemler.
+2. **Sıçrama.** Boss küçülür, havaya sıçrar; kendi gölgesi kaybolur. Sonra hedef gölgesi oyuncuyu izleyerek büyür, kızarınca yerinde kalır ve boss iner. Üstüne inerse hız %40 düşer. Ağacın üstüne inerse canı azalır; 3 kez.
+3. **Kaçış.** Üç küçük topa bölünür ve kaçarlar: oyuncudan yavaş ama çok daha çevik, engellere takılmaz. Haritada engeller çıkar; çarpan oyuncu yavaşlar (engeller tek başına dondurmaz). Üçünü de patlat: **kazandın**, süre ve en iyi süre yazılır. Uzarsa toplar yorulup yavaşlar.
+
+Editörde test için F8: kovalamacada finale atlar, finalde sıradaki faza geçer. Ayarların hepsi sahnede `Game` üzerindeki `BossFight` bileşeninde.
 
 **Kaybetme.** Bugünkü gibi: hız %0 olursa oyun biter.
 

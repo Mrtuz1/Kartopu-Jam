@@ -5146,6 +5146,18 @@ PrefabInstance:
       propertyPath: spread
       value: 1.6
       objectReference: {fileID: 0}
+    - target: {fileID: 3685660798678332324, guid: 1fb9e9433327fd0459b09ba93b12593a, type: 3}
+      propertyPath: waveBalls
+      value: 2
+      objectReference: {fileID: 0}
+    - target: {fileID: 3685660798678332324, guid: 1fb9e9433327fd0459b09ba93b12593a, type: 3}
+      propertyPath: bossTarget
+      value: 3
+      objectReference: {fileID: 0}
+    - target: {fileID: 3685660798678332324, guid: 1fb9e9433327fd0459b09ba93b12593a, type: 3}
+      propertyPath: ballsPerSpawn
+      value: 3
+      objectReference: {fileID: 0}
     - target: {fileID: 5807797189186988524, guid: 1fb9e9433327fd0459b09ba93b12593a, type: 3}
       propertyPath: m_LocalPosition.x
       value: 4.57093
@@ -5199,6 +5211,175 @@ Transform:
   m_CorrespondingSourceObject: {fileID: 5807797189186988524, guid: 1fb9e9433327fd0459b09ba93b12593a, type: 3}
   m_PrefabInstance: {fileID: 615329356}
   m_PrefabAsset: {fileID: 0}
+--- !u!1 &742002641
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 742002647}
+  - component: {fileID: 742002646}
+  - component: {fileID: 742002645}
+  - component: {fileID: 742002644}
+  - component: {fileID: 742002643}
+  - component: {fileID: 742002642}
+  m_Layer: 0
+  m_Name: Game
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &742002642
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 742002641}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 03e2da7f98838fd48971e9a5c62e059a, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Sfx
+  effectVolume: 0.8
+  musicVolume: 0.3
+--- !u!114 &742002643
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 742002641}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 98a1c38cd1714864fb75a1435d9c66fa, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Hud
+  hintSeconds: 14
+--- !u!114 &742002644
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 742002641}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9d5db57f8fad26448b2aca19695ec6ac, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::BossFight
+  actions: {fileID: -944628639613478452, guid: b9a32173dcdffa24da17f7894c17997d, type: 3}
+  snowballPrefab: {fileID: 2473171016181509496, guid: d2beb90e956340a478485898c5aecdb8, type: 3}
+  buildingPrefab: {fileID: 600472864981747477, guid: 8d384a03b595298449459916a612d8b0, type: 3}
+  treePrefab: {fileID: 3627419867906531714, guid: 6f5c38a31c0effa44bc87826a0b94e1f, type: 3}
+  obstaclePrefabs:
+  - {fileID: 8249154719267411915, guid: cf28c9bdac16f07498bbc3c177fcc7a2, type: 3}
+  - {fileID: 3627419867906531714, guid: 6f5c38a31c0effa44bc87826a0b94e1f, type: 3}
+  - {fileID: 1466064111395554770, guid: 0bd512a0e8b2912498d15651f796e898, type: 3}
+  - {fileID: 6265089883357723873, guid: 458b51d85c416cb48a9efa0e7f5c5bca, type: 3}
+  - {fileID: 3377403116303785969, guid: 82a4ebc93e187a14cb59744b568b8400, type: 3}
+  - {fileID: 7140804513802577480, guid: be55d0a02e634c542bacb46b552bf55e, type: 3}
+  aimMaterial: {fileID: 2100000, guid: 665b9a415f54a324e90c1cd8a280ad92, type: 2}
+  buildingMaterial: {fileID: 2100000, guid: 81ace6c838d71cd4d93ad968b44fe7f8, type: 2}
+  faceMaterial: {fileID: 2100000, guid: 8949a4a662b4c9c47ac8452a721346ef, type: 2}
+  shadowMaterial: {fileID: 2100000, guid: 6ec2b8738ad16d149b57c3283d1b41b9, type: 2}
+  cameraDistance: 31
+  bossSize: 6
+  dashHits: 3
+  chargeSpeed: 17
+  aimTime: 1.3
+  steering: 9
+  damageLevel: 3
+  jumpSize: 4.5
+  treeHits: 3
+  treeCount: 6
+  shadowTime: 2.4
+  lockTime: 0.55
+  crushSlow: 0.4
+  preyCount: 3
+  preySize: 2
+  preySpeed: 0.82
+  preyAcceleration: 60
+  obstacleCount: 14
+  bumpSlow: 0.15
+--- !u!114 &742002645
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 742002641}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d1ee5a34a28adae44b1766a06cb4d811, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Arena
+  floor: {fileID: 7320367704072773527}
+  snowMaterial: {fileID: 2100000, guid: 34339af87d069634b8472e752f290f7b, type: 2}
+  farSnowMaterial: {fileID: 2100000, guid: 5089457092c60d543a66c3d286a71b09, type: 2}
+  rockMaterial: {fileID: 2100000, guid: 3aeaafa822fdabe4d95ef06d2d69ae70, type: 2}
+  treeMaterial: {fileID: 2100000, guid: aed2b14ef7c59df4abd2d4a9a8ebc8b3, type: 2}
+  northHeight: 8
+  sideHeight: 5
+  southHeight: 1.8
+  warningTime: 2.5
+  slideTime: 3
+--- !u!114 &742002646
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 742002641}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 01ee3e15f57ed96449980230471636cd, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::GameProgress
+  stages:
+  - arenaSize: 72
+    ballTarget: 20
+    obstacles: 40
+    herdSpeed: 7
+  - arenaSize: 64
+    ballTarget: 26
+    obstacles: 34
+    herdSpeed: 8
+  - arenaSize: 56
+    ballTarget: 26
+    obstacles: 28
+    herdSpeed: 9
+  - arenaSize: 48
+    ballTarget: 22
+    obstacles: 22
+    herdSpeed: 10
+  - arenaSize: 42
+    ballTarget: 20
+    obstacles: 17
+    herdSpeed: 11
+  - arenaSize: 36
+    ballTarget: 18
+    obstacles: 13
+    herdSpeed: 12
+  stallSeconds: 45
+--- !u!4 &742002647
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 742002641}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &1203851936
 GameObject:
   m_ObjectHideFlags: 0
@@ -5239,10 +5420,9 @@ MonoBehaviour:
   interval: 2
   lifetime: 25
   minPlayerDistance: 8
-  lateStart: 60
-  lateFull: 180
-  lateInterval: 4
-  lateMinInterval: 0.8
+  lateStep: 4
+  lateInterval: 5
+  lateMinInterval: 3.5
   lateLifetime: 10
   lateCopies: 15
 --- !u!4 &1203851938
@@ -5408,7 +5588,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 5bcc97ecbb218b44db80f28756a0432b, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::ObstacleSpawner
-  floor: {fileID: 7320367704072773527}
   obstaclePrefabs:
   - {fileID: 8249154719267411915, guid: cf28c9bdac16f07498bbc3c177fcc7a2, type: 3}
   - {fileID: 3627419867906531714, guid: 6f5c38a31c0effa44bc87826a0b94e1f, type: 3}
@@ -5417,14 +5596,11 @@ MonoBehaviour:
   - {fileID: 6265089883357723873, guid: 458b51d85c416cb48a9efa0e7f5c5bca, type: 3}
   - {fileID: 3377403116303785969, guid: 82a4ebc93e187a14cb59744b568b8400, type: 3}
   - {fileID: 7140804513802577480, guid: be55d0a02e634c542bacb46b552bf55e, type: 3}
-  count: 70
   minGap: 3
   clearCenter: {fileID: 615329357}
   clearRadius: 12
   seed: 0
-  buildBorder: 1
-  borderHeight: 2
-  borderMaterial: {fileID: 2100000, guid: 373574ee9539951448b4e7bbb6b410a4, type: 2}
+  respawnDelay: 4
 --- !u!4 &1579432174
 Transform:
   m_ObjectHideFlags: 0
@@ -5458,10 +5634,12 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::HerdDirector
   startSpeed: 7
-  speedPerSecond: 0.035
-  maxHerdSpeed: 13
+  driftPerSecond: 0.006
+  maxDrift: 1
+  maxHerdSpeed: 13.5
+  speedChangeRate: 0.5
   playerSpeedRatio: 0.95
-  playerMaxSpeed: 10
+  playerMaxSpeed: 14
 --- !u!1001 &7320367704072773526
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -5536,3 +5714,4 @@ SceneRoots:
   - {fileID: 7320367704072773526}
   - {fileID: 406771971}
   - {fileID: 66942101}
+  - {fileID: 742002647}

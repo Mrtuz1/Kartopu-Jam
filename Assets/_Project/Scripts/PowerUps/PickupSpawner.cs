@@ -13,10 +13,9 @@ public class PickupSpawner : MonoBehaviour
     [SerializeField] private float minPlayerDistance = 8f;
 
     [Header("Oyun sonu: sana top fırlatan ek çamurlar")]
-    [SerializeField] private float lateStart = 60f;       // ek çamurlar bu saniyede başlar
-    [SerializeField] private float lateFull = 180f;       // bu saniyede en sık hale gelir
-    [SerializeField] private float lateInterval = 4f;     // başlangıçta iki ek çamur arası
-    [SerializeField] private float lateMinInterval = 0.8f; // en sık hali
+    [SerializeField] private int lateStep = 4;            // ek çamurlar bu arena aşamasında başlar
+    [SerializeField] private float lateInterval = 5f;     // başlangıçta iki ek çamur arası
+    [SerializeField] private float lateMinInterval = 2.5f; // son aşamada (arena küçük: seyrek tut)
     [SerializeField] private float lateLifetime = 10f;    // kısa: hep sürünün şimdiki yönünde kalsınlar
     [SerializeField] private int lateCopies = 15;         // aynı anda en fazla ek çamur
 
@@ -53,7 +52,7 @@ public class PickupSpawner : MonoBehaviour
     void Update()
     {
         Transform player = HerdDirector.Instance.Target;
-        if (player == null) return;
+        if (player == null || GameProgress.Instance.State != GameProgress.Phase.Chase) return;
 
         SpawnAnywhere(player.position);
         SpawnLateMud(player.position);
@@ -71,19 +70,33 @@ public class PickupSpawner : MonoBehaviour
             if (!p.gameObject.activeSelf) free.Add(p);
         if (free.Count == 0) return;
 
-        Bounds map = floor.bounds;
-        if (TryFindPoint(map.center, map.extents.x - 3f, map.extents.z - 3f, player, minPlayerDistance, out Vector3 point))
+        Arena arena = Arena.Instance;
+        if (TryFindPoint(arena.Center, arena.Half - 3f, arena.Half - 3f, player, minPlayerDistance, out Vector3 point))
             free[Random.Range(0, free.Count)].Show(point, lifetime);
+    }
+
+    // Çığın altında kalan kutular kaybolur
+    public void ClearOutside()
+    {
+        foreach (var list in new[] { pool, lateMud })
+            foreach (Pickup p in list)
+                if (p.gameObject.activeSelf && !Arena.Instance.Contains(p.transform.position, 1f)) p.gameObject.SetActive(false);
+    }
+
+    public void ClearAll()
+    {
+        foreach (var list in new[] { pool, lateMud })
+            foreach (Pickup p in list) p.gameObject.SetActive(false);
     }
 
     // Oyun ilerledikçe sıklaşan ek çamurlar: sürü ile oyuncunun arasına, toplar koşarken üstünden geçsin
     void SpawnLateMud(Vector3 player)
     {
-        float elapsed = HerdDirector.Instance.Elapsed;
-        if (elapsed < lateStart) return;
+        int step = GameProgress.Instance.Step;
+        if (step < lateStep) return;
 
         lateTimer += Time.deltaTime;
-        float wait = Mathf.Lerp(lateInterval, lateMinInterval, Mathf.InverseLerp(lateStart, lateFull, elapsed));
+        float wait = Mathf.Lerp(lateInterval, lateMinInterval, Mathf.InverseLerp(lateStep, GameProgress.Instance.StageCount, step));
         if (lateTimer < wait) return;
         lateTimer = 0f;
 
@@ -95,9 +108,7 @@ public class PickupSpawner : MonoBehaviour
         Vector3 center = player + toHerd.normalized * Random.Range(minPlayerDistance + 2f, minPlayerDistance + 10f);
 
         const float half = 4f;
-        Bounds map = floor.bounds;
-        center.x = Mathf.Clamp(center.x, map.min.x + half + 1f, map.max.x - half - 1f);
-        center.z = Mathf.Clamp(center.z, map.min.z + half + 1f, map.max.z - half - 1f);
+        center = Arena.Instance.Clamp(center, half + 1f);
 
         if (TryFindPoint(center, half, half, player, minPlayerDistance, out Vector3 point))
             mud.Show(point, lateLifetime);
@@ -122,23 +133,24 @@ public class PickupSpawner : MonoBehaviour
     // Oyuncuyu uzaktaki rastgele bir köşeye taşır
     public void TeleportToFarCorner(Controls player)
     {
-        const float inset = 10f; // köşe noktası duvardan bu kadar içeride
-        Bounds map = floor.bounds;
+        Arena arena = Arena.Instance;
+        float inset = arena.Half * 0.3f; // köşe noktası dağdan bu kadar içeride
         Rigidbody rb = player.GetComponent<Rigidbody>();
 
         var corners = new List<Vector3>();
-        foreach (float x in new[] { map.min.x + inset, map.max.x - inset })
+        foreach (float x in new[] { -1f, 1f })
         {
-            foreach (float z in new[] { map.min.z + inset, map.max.z - inset })
+            foreach (float z in new[] { -1f, 1f })
             {
-                Vector3 corner = new Vector3(x, rb.position.y, z);
-                if (Vector3.Distance(corner, rb.position) > map.extents.x * 0.8f) corners.Add(corner);
+                Vector3 corner = arena.Center + new Vector3(x, 0f, z) * (arena.Half - inset);
+                corner.y = rb.position.y;
+                if (Vector3.Distance(corner, rb.position) > arena.Half * 0.8f) corners.Add(corner);
             }
         }
         if (corners.Count == 0) return;
 
         Vector3 target = corners[Random.Range(0, corners.Count)];
-        if (!TryFindPoint(target, 6f, 6f, rb.position, 0f, out Vector3 point)) return;
+        if (!TryFindPoint(target, inset * 0.6f, inset * 0.6f, rb.position, 0f, out Vector3 point)) return;
 
         point.y = rb.position.y;
         rb.position = point;

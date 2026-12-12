@@ -9,11 +9,11 @@ public class SnowballDamage : MonoBehaviour
 {
     [Header("Yavaşlatma (geçici)")]
     [Tooltip("Seviye 1..7 çarpınca çarpana eklenen değer (0.08 = max hız %8 düşer). Vuruşlar toplanır.")]
-    public float[] speedLoss = { 0.08f, 0.12f, 0.17f, 0.24f, 0.32f, 0.42f, 0.55f };
+    public float[] speedLoss = { 0.06f, 0.09f, 0.13f, 0.18f, 0.24f, 0.32f, 0.42f };
     [Tooltip("Son vuruştan sonra yavaşlık bu kadar saniye aynen kalır.")]
-    public float slowDuration = 2f;
+    public float slowDuration = 1.5f;
     [Tooltip("Süre bitince çarpan saniyede bu kadar azalır; hız yavaşça eski haline döner.")]
-    public float recoveryPerSecond = 0.1f;
+    public float recoveryPerSecond = 0.14f;
 
     [Header("Geri itme ve havaya fırlatma (knock-up)")]
     public float knockbackSpeed = 11f;        // yatay, seviye 1
@@ -23,7 +23,7 @@ public class SnowballDamage : MonoBehaviour
     public float knockbackDuration = 0.45f;   // bu süre boyunca kontrol yok
 
     [Header("Vuruş sonrası")]
-    public float invulnerability = 1f;        // bu süre içinde tekrar yavaşlamaz
+    public float invulnerability = 1.3f;      // bu süre içinde tekrar yavaşlamaz
 
     private float slow;           // yavaşlatma çarpanı: 0 = tam hız, 1 = donduk (oyun biter)
     private float recoverAt;      // toparlanmanın başlayacağı an
@@ -44,39 +44,109 @@ public class SnowballDamage : MonoBehaviour
         controls = GetComponent<Controls>();
     }
 
-    // Seviye, topun büyüklüğünden: 1 top = 1, 2 top = 2, 4 top = 3, 8 top = 4 ... en fazla 7
-    static int LevelOf(Momentum ball)
-    {
-        return Mathf.Clamp(1 + Mathf.FloorToInt(Mathf.Log(ball.Size, 2f) + 0.01f), 1, 7);
-    }
+    [HideInInspector] public float bumpSlow; // >0 iken engele çarpmak da yavaşlatır (final 3. fazı)
+    private float nextBump;
+    private const float MaxBumpSlow = 0.45f;
 
-    void OnCollisionEnter(Collision col) { TryHit(col); }
+    void OnCollisionEnter(Collision col) { TryHit(col); TryBump(col); }
     void OnCollisionStay(Collision col) { TryHit(col); } // dokunulmazlık biterken hâlâ temas varsa
 
     void TryHit(Collision col)
     {
-        if (IsGameOver || Time.time < safeUntil || controls.IsDashing) return;
+        if (IsGameOver || controls.IsDashing) return;
 
         Momentum ball = col.gameObject.GetComponent<Momentum>();
         if (ball == null || ball.IsStunned) return; // duran (sersemlemiş) top zarar vermez
 
-        int level = LevelOf(ball);
-        slow += speedLoss[Mathf.Min(level, speedLoss.Length) - 1];
-        if (slow > 0.999f) slow = 1f;
-        controls.SpeedMultiplier = 1f - slow;
-        recoverAt = Time.time + slowDuration;
+        int level = ball.Tier;
+        if (!Hit(level, ball.transform.position)) return;
+
+        // Küçük top dağılır. Büyük top (T3+) ilerleme demek: silinmez, sersemleyip kalır.
+        if (level < 3) ball.Despawn();
+        else ball.Stun(1.4f);
+    }
+
+    // Seviye 1..7 vuruş: yavaşlatır, geri iter, havaya atar. Dokunulmazsa false döner.
+    public bool Hit(int level, Vector3 from)
+    {
+        if (IsGameOver || Time.time < safeUntil || controls.IsDashing || GameProgress.Frozen) return false;
+
+        AddSlow(speedLoss[Mathf.Clamp(level, 1, speedLoss.Length) - 1]);
         safeUntil = Time.time + invulnerability;
 
-        Vector3 away = transform.position - ball.transform.position;
+        Vector3 away = transform.position - from;
         away.y = 0f;
         Vector3 launch = away.normalized * (knockbackSpeed + knockbackPerLevel * (level - 1));
         launch.y = knockUpSpeed + knockUpPerLevel * Mathf.Min(level - 1, 3);
         controls.Knockback(launch, knockbackDuration);
         SnowFX.Burst(transform.position, 16);
-        hitTime = Time.time;
-        ball.Despawn(); // çarpan top kaybolur (havuza döner)
+        Sfx.Play(Sfx.Id.Hit);
 
         if (IsGameOver) EndGame();
+        return true;
+    }
+
+    // Çığ kenarda yakaladı: içeri savurur ve yavaşlatır ama öldürmez
+    public void CaughtByAvalanche(Vector3 inward)
+    {
+        if (IsGameOver) return;
+        AddSlow(Mathf.Min(0.2f, Mathf.Max(0f, 0.9f - slow)));
+        safeUntil = Time.time + invulnerability;
+        controls.Knockback(inward * 14f + Vector3.up * 7f, knockbackDuration);
+        SnowFX.Burst(transform.position, 24);
+        Sfx.Play(Sfx.Id.Hit);
+    }
+
+    // Boss üstüne indi: dokunulmazlığa bakmaz, çok yavaşlatır (dash ile kaçılır)
+    public void Crush(Vector3 from, float amount)
+    {
+        if (IsGameOver || controls.IsDashing || GameProgress.Frozen) return;
+        AddSlow(amount);
+        safeUntil = Time.time + invulnerability;
+
+        Vector3 away = transform.position - from;
+        away.y = 0f;
+        if (away.sqrMagnitude < 0.01f) away = Vector3.back;
+        controls.Knockback(away.normalized * 14f + Vector3.up * 8f, knockbackDuration);
+        SnowFX.Burst(transform.position, 24);
+        Sfx.Play(Sfx.Id.Hit);
+        if (IsGameOver) EndGame();
+    }
+
+    // Kartopu gibi engele tosladın: sekersin ve yavaşlarsın
+    void TryBump(Collision col)
+    {
+        if (bumpSlow <= 0f || IsGameOver || Time.time < nextBump) return;
+        if (col.gameObject.GetComponent<Breakable>() == null) return;
+
+        ContactPoint contact = col.GetContact(0);
+        if (Mathf.Abs(Vector3.Dot(col.relativeVelocity, contact.normal)) < 3f) return; // sıyırmak sayılmaz
+
+        nextBump = Time.time + 0.6f;
+        if (slow < MaxBumpSlow) AddSlow(Mathf.Min(bumpSlow, MaxBumpSlow - slow)); // engeller tek başına dondurmasın
+        Vector3 away = contact.normal;
+        away.y = 0f;
+        controls.Knockback(away.normalized * 7f + Vector3.up * 4f, 0.25f);
+        SnowFX.Burst(contact.point, 12);
+        Sfx.Play(Sfx.Id.Thud);
+    }
+
+    // Boss dövüşü ve her fazı tam hızla başlar
+    public void Restore()
+    {
+        if (IsGameOver) return;
+        slow = 0f;
+        controls.SpeedMultiplier = 1f;
+        safeUntil = Time.time + invulnerability;
+    }
+
+    void AddSlow(float amount)
+    {
+        slow += amount;
+        if (slow > 0.999f) slow = 1f;
+        controls.SpeedMultiplier = 1f - slow;
+        recoverAt = Time.time + slowDuration;
+        hitTime = Time.time;
     }
 
     void EndGame()
@@ -106,7 +176,7 @@ public class SnowballDamage : MonoBehaviour
     // Geçici arayüz (asıl HUD gelince silinebilir): hız çubuğu
     void OnGUI()
     {
-        if (GameMenu.IsOpen || Event.current.type != EventType.Repaint) return;
+        if (GameMenu.IsOpen || GameProgress.Frozen || Event.current.type != EventType.Repaint) return;
 
         float unit = Screen.height / 1080f;
         float shake = Mathf.Clamp01(1f - (Time.time - hitTime) / 0.3f);

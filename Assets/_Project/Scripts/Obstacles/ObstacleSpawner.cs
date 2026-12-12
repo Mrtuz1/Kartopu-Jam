@@ -1,76 +1,81 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-// Oyun başında haritaya rastgele engeller dizer ve kenarlara sınır duvarı örer.
-// Modeller gelince: engel prefab'ındaki "Visual" çocuğunu modelle değiştirmek yeterli
-// (prefab'ın pivotu zeminde, collider kökte). Yeni engel türü için listeye prefab ekle.
+// Arenaya rastgele engeller dizer ve sayılarını aşamaya göre tutar:
+//  - kırılanın yerine bir süre sonra ekran dışında yenisi kardan yükselir,
+//  - çığın altında kalanlar silinir.
+// Yeni engel türü için listeye prefab ekle (kökünde collider + Breakable, ilk çocuğu görsel).
 public class ObstacleSpawner : MonoBehaviour
 {
-    [Header("Harita")]
-    [SerializeField] private Collider floor;              // zemin; boyutu ve yüksekliği buradan okunur
-
-    [Header("Engeller")]
     [SerializeField] private GameObject[] obstaclePrefabs;
-    [SerializeField] private int count = 90;
     [Tooltip("İki engel arasında en az bu kadar boşluk kalır; kartopları sıkışmasın.")]
     [SerializeField] private float minGap = 3f;
-    [Tooltip("Bu noktanın (boşsa harita merkezi) çevresi boş bırakılır: oyuncu ve toplar burada doğar.")]
+    [Tooltip("Bu noktanın (boşsa arena merkezi) çevresi başta boş bırakılır: oyuncu ve toplar burada doğar.")]
     [SerializeField] private Transform clearCenter;
     [SerializeField] private float clearRadius = 12f;
     [Tooltip("0 = her oyunda farklı harita. Başka bir sayı = hep aynı harita.")]
     [SerializeField] private int seed = 0;
+    [Tooltip("Kırılan engelin yerine yenisi bu kadar saniye sonra çıkar.")]
+    [SerializeField] private float respawnDelay = 4f;
 
-    [Header("Sınır duvarı")]
-    [SerializeField] private bool buildBorder = true;
-    [SerializeField] private float borderHeight = 2f;
-    [SerializeField] private Material borderMaterial;
+    private readonly List<Breakable> alive = new List<Breakable>();
+    private readonly Queue<float> due = new Queue<float>(); // yenisinin çıkacağı anlar
+    private int target;
+    private Camera cam;
 
     // Spawner.Start'tan önce hazır olsun diye Awake
     void Awake()
     {
-        if (floor == null)
+        if (seed != 0) Random.InitState(seed);
+        cam = Camera.main;
+        target = GameProgress.Instance.Current.obstacles;
+
+        Vector3 center = clearCenter != null ? clearCenter.position : Arena.Instance.Center;
+        for (int i = 0; i < target; i++) TryPlace(center, clearRadius, false);
+    }
+
+    void Update()
+    {
+        if (due.Count == 0 || Time.time < due.Peek()) return;
+        if (alive.Count >= target || GameProgress.Instance.State != GameProgress.Phase.Chase)
         {
-            Debug.LogError("ObstacleSpawner: 'Floor' alanına zemin objesini ata.", this);
+            due.Dequeue();
             return;
         }
 
-        Bounds map = floor.bounds;
-        if (buildBorder) BuildBorder(map);
-        ScatterObstacles(map);
+        Transform player = HerdDirector.Instance.Target;
+        if (player != null && TryPlace(player.position, 9f, true)) due.Dequeue();
     }
 
-    void ScatterObstacles(Bounds map)
+    bool TryPlace(Vector3 avoid, float avoidRadius, bool atRuntime)
     {
-        if (obstaclePrefabs == null || obstaclePrefabs.Length == 0) return;
+        if (obstaclePrefabs == null || obstaclePrefabs.Length == 0) return false;
 
-        if (seed != 0) Random.InitState(seed);
+        Arena arena = Arena.Instance;
+        GameObject prefab = obstaclePrefabs[Random.Range(0, obstaclePrefabs.Length)];
+        Quaternion rot = Quaternion.Euler(0f, Random.Range(0f, 360f), 0f);
+        GameObject obstacle = Instantiate(prefab, arena.Center, rot, transform);
 
-        Vector3 center = clearCenter != null ? clearCenter.position : map.center;
-        float groundY = map.max.y;
-        var placed = new List<Bounds>();
-
-        for (int i = 0; i < count; i++)
+        for (int attempt = 0; attempt < (atRuntime ? 6 : 30); attempt++)
         {
-            GameObject prefab = obstaclePrefabs[Random.Range(0, obstaclePrefabs.Length)];
-            Quaternion rot = Quaternion.Euler(0f, Random.Range(0f, 360f), 0f);
-            GameObject obstacle = Instantiate(prefab, new Vector3(map.center.x, groundY, map.center.z), rot, transform);
+            float range = arena.Half - minGap - 1f;
+            obstacle.transform.position = arena.Center + new Vector3(Random.Range(-range, range), 0f, Random.Range(-range, range));
+            Physics.SyncTransforms(); // collider sınırları yeni konuma güncellensin
 
-            bool ok = false;
-            for (int attempt = 0; attempt < 30 && !ok; attempt++)
-            {
-                obstacle.transform.position = new Vector3(
-                    Random.Range(map.min.x + minGap, map.max.x - minGap),
-                    groundY,
-                    Random.Range(map.min.z + minGap, map.max.z - minGap));
-                Physics.SyncTransforms(); // collider sınırları yeni konuma güncellensin
+            Bounds b = FootprintOf(obstacle);
+            // Önce ekran dışı bir yer aranır; küçük arenada bulunamazsa görünür yerde de yükselebilir
+            if (!IsFree(b, obstacle, avoid, avoidRadius, atRuntime, atRuntime && attempt < 3)) continue;
 
-                Bounds b = FootprintOf(obstacle);
-                ok = IsFree(b, placed, center);
-                if (ok) placed.Add(b);
-            }
-
-            if (!ok) Destroy(obstacle); // yer bulunamadı
+            var breakable = obstacle.GetComponent<Breakable>();
+            breakable.broken = OnBroken;
+            alive.Add(breakable);
+            if (atRuntime) breakable.Rise();
+            return true;
         }
+
+        obstacle.SetActive(false); // Destroy gecikir; collider'ı sonraki denemeyi engellemesin
+        Destroy(obstacle);
+        return false;
     }
 
     // Objedeki tüm collider'ları kapsayan kutu
@@ -84,46 +89,85 @@ public class ObstacleSpawner : MonoBehaviour
         return b;
     }
 
-    bool IsFree(Bounds b, List<Bounds> placed, Vector3 center)
+    bool IsFree(Bounds b, GameObject self, Vector3 avoid, float avoidRadius, bool atRuntime, bool offScreenOnly)
     {
-        // Doğma alanı boş kalsın (yatay uzaklık)
-        Vector3 nearest = b.ClosestPoint(new Vector3(center.x, b.center.y, center.z));
-        if (new Vector2(nearest.x - center.x, nearest.z - center.z).magnitude < clearRadius) return false;
+        Vector3 nearest = b.ClosestPoint(new Vector3(avoid.x, b.center.y, avoid.z));
+        if (new Vector2(nearest.x - avoid.x, nearest.z - avoid.z).magnitude < avoidRadius) return false;
 
-        foreach (Bounds other in placed)
+        Arena arena = Arena.Instance;
+        Vector3 c = arena.Center;
+        float edge = arena.Half - 1.5f; // dağ ile engel arasında top sıkışmasın
+        if (b.min.x < c.x - edge || b.max.x > c.x + edge || b.min.z < c.z - edge || b.max.z > c.z + edge) return false;
+
+        foreach (Breakable other in alive)
         {
-            bool overlapX = b.min.x - minGap < other.max.x && b.max.x + minGap > other.min.x;
-            bool overlapZ = b.min.z - minGap < other.max.z && b.max.z + minGap > other.min.z;
+            Bounds o = FootprintOf(other.gameObject);
+            bool overlapX = b.min.x - minGap < o.max.x && b.max.x + minGap > o.min.x;
+            bool overlapZ = b.min.z - minGap < o.max.z && b.max.z + minGap > o.min.z;
             if (overlapX && overlapZ) return false;
+        }
+
+        if (!atRuntime) return true;
+
+        // Oyun sırasında: üstünde top olmayan yer (istenirse yalnız ekran dışı)
+        Vector3 v = cam.WorldToViewportPoint(b.center);
+        if (offScreenOnly && v.z > 0f && v.x > -0.1f && v.x < 1.1f && v.y > -0.1f && v.y < 1.1f) return false;
+        float reach = new Vector2(b.extents.x, b.extents.z).magnitude + 1f;
+        foreach (Momentum ball in Momentum.Active)
+        {
+            Vector3 d = ball.transform.position - b.center;
+            if (new Vector2(d.x, d.z).magnitude < reach) return false;
         }
         return true;
     }
 
-    void BuildBorder(Bounds map)
+    void OnBroken(Breakable breakable)
     {
-        float y = map.max.y + borderHeight * 0.5f;
-        Vector3 c = map.center;
-
-        Wall(new Vector3(c.x, y, map.max.z + 0.5f), new Vector3(map.size.x + 2f, borderHeight, 1f));
-        Wall(new Vector3(c.x, y, map.min.z - 0.5f), new Vector3(map.size.x + 2f, borderHeight, 1f));
-        Wall(new Vector3(map.max.x + 0.5f, y, c.z), new Vector3(1f, borderHeight, map.size.z));
-        Wall(new Vector3(map.min.x - 0.5f, y, c.z), new Vector3(1f, borderHeight, map.size.z));
+        if (!alive.Remove(breakable)) return;
+        due.Enqueue(Time.time + respawnDelay);
     }
 
-    void Wall(Vector3 position, Vector3 size)
+    // Daralan arenanın dışında kalanlar çığın altında kalır (yerine yenisi çıkmaz)
+    public void RemoveOutside()
     {
-        GameObject wall = GameObject.CreatePrimitive(PrimitiveType.Cube);
-        wall.name = "BorderWall";
-        wall.tag = "Block";
-        wall.transform.SetParent(transform);
-        wall.transform.position = position;
-        wall.transform.localScale = size;
+        Arena arena = Arena.Instance;
+        for (int i = alive.Count - 1; i >= 0; i--)
+        {
+            Bounds b = FootprintOf(alive[i].gameObject);
+            if (arena.Contains(b.min, 0.5f) && arena.Contains(b.max, 0.5f)) continue;
+            Remove(i);
+        }
+    }
 
-        // Görünmeyen kısım yukarı uzar: havaya fırlayan oyuncu haritadan çıkamasın
-        var box = wall.GetComponent<BoxCollider>();
-        box.size = new Vector3(1f, 3f, 1f);
-        box.center = new Vector3(0f, 1f, 0f);
+    // Aşamanın engel sayısına in ya da çık
+    public void SetTarget(int count)
+    {
+        target = count;
+        Transform player = HerdDirector.Instance.Target;
+        while (alive.Count > target)
+        {
+            // Oyuncudan en uzaktaki gider
+            int far = 0;
+            for (int i = 1; i < alive.Count; i++)
+                if (player != null && (alive[i].transform.position - player.position).sqrMagnitude >
+                    (alive[far].transform.position - player.position).sqrMagnitude) far = i;
+            Remove(far);
+        }
+        for (int i = alive.Count + due.Count; i < target; i++) due.Enqueue(Time.time);
+    }
 
-        if (borderMaterial != null) wall.GetComponent<Renderer>().sharedMaterial = borderMaterial;
+    public void ClearAll()
+    {
+        target = 0;
+        due.Clear();
+        for (int i = alive.Count - 1; i >= 0; i--) Remove(i);
+    }
+
+    void Remove(int index)
+    {
+        Breakable b = alive[index];
+        alive.RemoveAt(index);
+        b.broken = null;
+        b.Demolish();
     }
 }

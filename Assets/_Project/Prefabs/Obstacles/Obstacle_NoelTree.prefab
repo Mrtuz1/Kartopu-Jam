@@ -10,6 +10,7 @@ GameObject:
   m_Component:
   - component: {fileID: 7081222062395043433}
   - component: {fileID: 3391786416834064599}
+  - component: {fileID: 8052117004986387687}
   m_Layer: 0
   m_Name: Obstacle_NoelTree
   m_TagString: Block
@@ -56,6 +57,20 @@ CapsuleCollider:
   m_Height: 6.2985926
   m_Direction: 1
   m_Center: {x: 0, y: 1.6691084, z: 0}
+--- !u!114 &8052117004986387687
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3627419867906531714}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0fe4980b03d50b34cb6fa001d9940bc1, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Breakable
+  health: 3
+  isBuilding: 0
 --- !u!1 &5949579629103248154
 GameObject:
   m_ObjectHideFlags: 0

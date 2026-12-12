@@ -81,7 +81,7 @@ MonoBehaviour:
   wallStopTime: 0.6
   minMergeSpeed: 4
   mergeCooldown: 1
-  maxMergeSize: 8
+  cooldownPerSize: 0.9
   massGrowth: 1.15
   maxMass: 3
   rb: {fileID: 0}

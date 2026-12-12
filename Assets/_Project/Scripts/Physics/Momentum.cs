@@ -41,8 +41,8 @@ public class Momentum : MonoBehaviour
     public float minMergeSpeed = 4f;
     [Tooltip("Birleşen top bu kadar saniye yeniden birleşemez (0 = kapalı).")]
     public float mergeCooldown = 1f;
-    [Tooltip("Birleşen top en fazla bu kadar küçük toptan oluşur (8 = 4. seviye).")]
-    public int maxMergeSize = 8;
+    [Tooltip("Top büyüdükçe bekleme de uzar: her küçük top için bu kadar saniye eklenir.")]
+    public float cooldownPerSize = 0.9f;
     public float massGrowth = 1.15f;  // birleşince kütle = büyük olanın kütlesi × bu (toplanmaz)
     public float maxMass = 3f;        // kütle üst sınırı, çok ağırlaşıp sıkışmasınlar
 
@@ -52,7 +52,8 @@ public class Momentum : MonoBehaviour
     public float Mass => rb.mass;
     public Vector3 MomentumVector => rb.mass * rb.linearVelocity; // p = m·v
     public bool IsStunned => stunTimer > 0f;
-    public float Size => Mathf.Pow(transform.localScale.x / startScale.x, 3f); // kaç küçük toptan oluştuğu
+    public int Size { get; private set; } = 1;      // kaç küçük toptan oluştuğu
+    public int Tier => GameProgress.TierOf(Size);   // 1..7 (bkz. GameProgress)
 
     private Collider col;
     private Vector3 startScale;
@@ -82,6 +83,7 @@ public class Momentum : MonoBehaviour
     // Havuzdan tekrar çıkarken her şeyi başa al
     public void ResetState(Vector3 position, Transform newTarget)
     {
+        Size = 1;
         transform.localScale = startScale;
         rb.mass = startMass;
         transform.position = position;
@@ -130,6 +132,7 @@ public class Momentum : MonoBehaviour
 
     void FixedUpdate()
     {
+        if (GameProgress.Frozen) return; // sinematik: topları BossFight taşır
         mergeTimer -= Time.fixedDeltaTime;
         if (stunTimer > 0f)
         {
@@ -200,9 +203,10 @@ public class Momentum : MonoBehaviour
         rb.mass = Mathf.Min(Mathf.Max(rb.mass, other.rb.mass) * massGrowth, maxMass);
         rb.linearVelocity = newVelocity;
 
-        // Boyut: hacim korunur (r³ toplanır)
+        // Boyut: hacim korunur (küçük top sayısı toplanır)
         float oldScale = transform.localScale.x;
-        float newScale = Mathf.Pow(Mathf.Pow(oldScale, 3f) + Mathf.Pow(other.transform.localScale.x, 3f), 1f / 3f);
+        Size += other.Size;
+        float newScale = startScale.x * Mathf.Pow(Size, 1f / 3f);
         float extentsBefore = col.bounds.extents.y; // büyümeden önceki yarıçap
         transform.localScale = Vector3.one * newScale;
 
@@ -210,10 +214,12 @@ public class Momentum : MonoBehaviour
         rb.position += Vector3.up * (extentsBefore * (newScale / oldScale - 1f));
 
         stunTimer = Mathf.Max(stunTimer, other.stunTimer); // hangisi kalırsa kalsın, duruş süresi aynı
-        mergeTimer = mergeCooldown;
+        mergeTimer = mergeCooldown + Size * cooldownPerSize; // büyük top daha uzun bekler, oyun çabuk bitmesin
         SnowFX.Burst(rb.position, 16);
+        Sfx.Play(Sfx.Id.Merge, 1f, Mathf.Lerp(1.25f, 0.7f, (Tier - 1) / 6f)); // büyüdükçe pesleşir
 
         other.Despawn(); // Destroy yerine havuza
+        if (GameProgress.Instance != null) GameProgress.Instance.ReportMerge(Size);
     }
 
     // Kural: duvar/engel topu durdurur, arkadan hızlı gelen duran topa çarpınca birleşirler.
@@ -226,8 +232,14 @@ public class Momentum : MonoBehaviour
             float impact = Mathf.Abs(Vector3.Dot(collision.relativeVelocity, collision.GetContact(0).normal));
             if (impact >= wallStopSpeed)
             {
+                Vector3 point = collision.GetContact(0).point;
                 Stun(wallStopTime);
-                SnowFX.Burst(collision.GetContact(0).point, 7); // duran top belli olsun
+                SnowFX.Burst(point, 7); // duran top belli olsun
+                Sfx.Play(Sfx.Id.Thud, Mathf.Clamp01(impact / 12f));
+
+                // Engel yıpranır; büyük top (T4+) tek vuruşta yıkar. Top yine de durur.
+                var breakable = collision.gameObject.GetComponent<Breakable>();
+                if (breakable != null) breakable.Hit(Tier >= 4, point);
             }
             return;
         }
@@ -240,7 +252,7 @@ public class Momentum : MonoBehaviour
             && (IsStunned || other.IsStunned)                        // biri duruyor (duvar ya da Freeze)
             && collision.relativeVelocity.magnitude >= minMergeSpeed // diğeri ona hızlı çarpıyor
             && mergeTimer <= 0f && other.mergeTimer <= 0f
-            && Size + other.Size <= maxMergeSize + 0.01f)            // boyut sınırı
+            && Size + other.Size <= GameProgress.MaxBallSize)        // boyut sınırı (7. tier)
             Absorb(other);
     }
 }

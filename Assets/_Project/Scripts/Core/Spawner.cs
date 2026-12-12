@@ -3,15 +3,16 @@ using UnityEngine.Pool;
 
 // Oyuncuyu spawn'lar, sonra kartoplarını yönetir:
 //  - başlangıçta oyuncunun arkasında birkaç top,
-//  - top sayısı hedefin altına düştükçe aralıklarla yenisi (ne kadar azsa o kadar sık),
-//  - arada bir kreşendo: hedef birden yükselir, toplar peş peşe gelir; her seferinde daha büyük,
+//  - top sayısı aşamanın hedefinin altına düştükçe aralıklarla yenisi (ne kadar azsa o kadar sık),
+//  - her çığdan sonra kısa bir dalga,
+//  - yalnız sürünün arkasından gelirler (oyuncunun koştuğu yöne asla doğmazlar), catch-up ile yetişirler,
 //  - toplar Destroy edilmez, havuzdan alınıp geri verilir (object pooling).
 // Bu objenin konumu = oyuncunun doğacağı yer.
 public class Spawner : MonoBehaviour
 {
     [SerializeField] private GameObject playerPrefab;
     [SerializeField] private Momentum snowballPrefab; // Momentum scripti olan kartopu prefabı
-    [SerializeField] private Collider floor;          // zemin: doğma alanı ve yüksekliği
+    [SerializeField] private Collider floor;          // zemin: yüksekliği
 
     [Header("Başlangıç")]
     [SerializeField] private int count = 12;            // oyun başında doğan top sayısı
@@ -20,31 +21,29 @@ public class Spawner : MonoBehaviour
     [SerializeField] private float spread = 1.6f;       // toplar arası boşluk (yan ve sıra arası)
 
     [Header("Dalga")]
-    [SerializeField] private int startTarget = 20;      // başta sahnede olmasını istediğimiz top sayısı
-    [SerializeField] private int maxTarget = 100;       // kreşendo dışındaki hedefin tavanı
-    [SerializeField] private float secondsPerExtraBall = 4f; // hedef sayı bu kadar saniyede bir artar
     [SerializeField] private float maxInterval = 1.5f;  // eksik azken iki doğma arası
     [SerializeField] private float minInterval = 0.3f;  // eksik çokken iki doğma arası
     [SerializeField] private int ballsPerSpawn = 3;     // her doğmada kaç top gelsin
-
-    [Header("Kreşendo")]
-    [Min(1f)] [SerializeField] private float crescendoEvery = 60f; // bu kadar saniyede bir başlar
-    [SerializeField] private float crescendoDuration = 15f;
-    [SerializeField] private int crescendoBalls = 20;   // hedefe eklenen top; her seferinde bir kat daha (20, 40, 60...)
+    [SerializeField] private int waveBalls = 2;         // çığdan sonra hedefe eklenen top
+    [SerializeField] private float waveDuration = 14f;
+    [SerializeField] private int bossTarget = 3;        // final sırasında sahnede kalan küçük top
     [SerializeField] private int maxBalls = 150;        // sahnedeki mutlak üst sınır; havuz bu kadar hazırlanır
 
-    [Header("Doğma yeri (her zaman ekran dışı)")]
-    [SerializeField] private float minSpawnDistance = 16f;
-    [SerializeField] private float maxSpawnDistance = 45f;
-    [SerializeField] private float despawnDistance = 60f; // çok geride kalan top havuza döner
+    [Header("Doğma yeri")]
+    [SerializeField] private float minSpawnDistance = 14f; // oyuncuya en yakın (küçük arenada kendiliğinden kısalır)
+
+    public bool Paused { get; set; }
 
     private Transform player;
+    private Rigidbody playerBody;
+    private Vector3 heading = Vector3.forward; // oyuncunun son koştuğu yön
     private ObjectPool<Momentum> pool;
     private Camera cam;
     private float groundY;
     private float ballRadius = 0.5f;
     private float spawnTimer;
     private float recycleTimer;
+    private float waveUntil = -1f;
 
     void Start()
     {
@@ -61,6 +60,8 @@ public class Spawner : MonoBehaviour
         CreatePool();
         SpawnPlayer();
         SpawnStartingSnowballs();
+        // Çığ uyarısı ve kayma bitince dalga gelsin
+        GameProgress.Instance.StepChanged += step => waveUntil = Time.time + 5.5f + waveDuration;
     }
 
     void CreatePool()
@@ -104,6 +105,8 @@ public class Spawner : MonoBehaviour
             p.transform.position = pos;
         }
         player = p.transform;
+        playerBody = p.GetComponent<Rigidbody>();
+        heading = Flat(player.forward).normalized;
         HerdDirector.Instance.Target = player;
 
         // Kamera oyuncuyu takip etsin
@@ -130,17 +133,39 @@ public class Spawner : MonoBehaviour
         }
     }
 
-    void Spawn(Vector3 position)
+    Momentum Spawn(Vector3 position)
     {
         Momentum ball = pool.Get();
         ball.transform.position = position;
         ball.gameObject.SetActive(true);
         ball.ResetState(position, player);
+        return ball;
+    }
+
+    // Boss'un saçtığı küçük toplar
+    public void SpawnDebris(Vector3 center, int amount)
+    {
+        for (int i = 0; i < amount && Momentum.Active.Count < maxBalls; i++)
+        {
+            float angle = 360f / amount * i + Random.Range(-30f, 30f);
+            Vector3 dir = Quaternion.Euler(0f, angle, 0f) * Vector3.forward;
+            Vector3 p = Arena.Instance.Clamp(center + dir * 3f, ballRadius + 0.2f);
+            p.y = groundY + 2f;
+            Momentum ball = Spawn(p);
+            ball.Stun(1.2f); // saçılınca hemen saldırmasın
+            ball.rb.linearVelocity = dir * 5f + Vector3.up * 5f;
+        }
     }
 
     void Update()
     {
         if (player == null || pool == null) return; // pool: oyun açıkken yeniden derlenirse boşalır
+        if (Paused || GameProgress.Frozen) return;
+
+        // Yumuşatılmış koşu yönü: vuruşta geri savrulmak yönü bir anda ters çevirmesin
+        Vector3 v = Flat(playerBody.linearVelocity);
+        if (v.sqrMagnitude > 9f)
+            heading = Vector3.Slerp(heading, v.normalized, 1f - Mathf.Exp(-4f * Time.deltaTime));
 
         SpawnWave();
 
@@ -154,13 +179,12 @@ public class Spawner : MonoBehaviour
 
     void SpawnWave()
     {
-        float elapsed = HerdDirector.Instance.Elapsed;
-        int target = Mathf.Min(startTarget + (int)(elapsed / secondsPerExtraBall), maxTarget);
+        GameProgress progress = GameProgress.Instance;
+        bool boss = progress.State == GameProgress.Phase.Boss;
+        bool wave = !boss && Time.time < waveUntil && Time.time > waveUntil - waveDuration;
 
-        int wave = (int)(elapsed / crescendoEvery); // kaçıncı kreşendo (0 = henüz yok)
-        bool crescendo = wave > 0 && elapsed - wave * crescendoEvery < crescendoDuration;
-        if (crescendo) target = Mathf.Min(target + wave * crescendoBalls, maxBalls);
-
+        int target = boss ? bossTarget : progress.Current.ballTarget + (wave ? waveBalls : 0);
+        target = Mathf.Min(target, maxBalls);
         int alive = Momentum.Active.Count;
 
         if (alive >= target)
@@ -169,19 +193,22 @@ public class Spawner : MonoBehaviour
             return;
         }
 
-        // Ne kadar az top kaldıysa o kadar sık doğar; kreşendoda en sık aralık ve iki kat top
+        // Ne kadar az top kaldıysa o kadar sık doğar; dalgada en sık aralık ve iki kat top
         float missing = 1f - alive / (float)target;
-        float interval = crescendo ? minInterval : Mathf.Lerp(maxInterval, minInterval, missing);
+        float interval = wave ? minInterval : Mathf.Lerp(maxInterval, minInterval, missing);
+        if (boss) interval = 3f;
 
         spawnTimer += Time.deltaTime;
         if (spawnTimer < interval) return;
 
-        int batch = Mathf.Min(crescendo ? ballsPerSpawn * 2 : ballsPerSpawn, target - alive);
+        int batch = Mathf.Min(wave ? ballsPerSpawn * 2 : ballsPerSpawn, target - alive);
         int spawned = 0;
         for (int i = 0; i < batch; i++)
         {
             if (!TryFindSpawnPoint(out Vector3 pos)) break;
-            Spawn(pos);
+            Momentum ball = Spawn(pos);
+            // Sıfırdan kalkmasın: sürü hızıyla gelsin, gerisini catch-up halleder
+            ball.rb.linearVelocity = Flat(player.position - pos).normalized * HerdDirector.Instance.HerdSpeed;
             Physics.SyncTransforms(); // sıradaki top aynı noktaya doğmasın
             spawned++;
         }
@@ -189,40 +216,73 @@ public class Spawner : MonoBehaviour
         spawnTimer = spawned > 0 ? 0f : interval - 0.2f; // yer yoksa kısa süre sonra tekrar dene
     }
 
-    // Ekran dışında, engelsiz, mümkünse sürünün olduğu tarafta bir nokta
+    // Sürünün arkasında bir nokta: önce oyuncudan sürüye bakınca ötesi, orada yer yoksa oyuncunun
+    // geride bıraktığı taraf. Koştuğu yöne asla doğmaz; uygun yer yoksa biraz bekler.
     bool TryFindSpawnPoint(out Vector3 point)
     {
-        Bounds map = floor.bounds;
-        float margin = ballRadius + 1f;
+        Arena arena = Arena.Instance;
+        float margin = ballRadius + 0.3f;
+        float near = Mathf.Clamp(arena.Half * 0.65f, 10f, minSpawnDistance);
 
-        float baseAngle = Random.Range(0f, 360f);
-        if (Momentum.Active.Count > 0)
+        Vector3 toHerd = Flat(HerdDirector.Instance.Centroid - player.position);
+        bool hasHerd = Momentum.Active.Count > 0 && toHerd.sqrMagnitude > 4f;
+
+        for (int pass = 0; pass < 2; pass++)
         {
-            Vector3 toHerd = HerdDirector.Instance.Centroid - player.position;
-            baseAngle = Mathf.Atan2(toHerd.x, toHerd.z) * Mathf.Rad2Deg;
-        }
+            if (pass == 0 && !hasHerd) continue;
+            Vector3 back = pass == 0 ? toHerd.normalized : -heading;
 
-        for (int attempt = 0; attempt < 24; attempt++)
-        {
-            float cone = attempt < 12 ? 60f : 180f; // bulamazsa her yöne bak
-            float angle = baseAngle + Random.Range(-cone, cone);
-            Vector3 p = player.position
-                        + Quaternion.Euler(0f, angle, 0f) * Vector3.forward
-                        * Random.Range(minSpawnDistance, maxSpawnDistance);
-            p.y = groundY + ballRadius;
+            for (int attempt = 0; attempt < 24; attempt++)
+            {
+                bool strict = attempt < 12; // önce dar açı ve ekran dışı
+                float cone = strict ? 30f : 65f;
+                Vector3 dir = Quaternion.Euler(0f, Random.Range(-cone, cone), 0f) * back;
+                if (Vector3.Dot(dir, heading) > 0f) continue; // önde
 
-            if (p.x < map.min.x + margin || p.x > map.max.x - margin) continue;
-            if (p.z < map.min.z + margin || p.z > map.max.z - margin) continue;
-            if (IsOnScreen(p)) continue;
-            if (Physics.CheckSphere(p + Vector3.up * 0.05f, ballRadius, ~0, QueryTriggerInteraction.Ignore)) continue;
+                float edge = DistanceToEdge(dir, margin);
+                if (edge < near) continue;
 
-            point = p;
-            return true;
+                float from = pass == 0 ? Mathf.Max(near, Mathf.Min(toHerd.magnitude + 4f, edge)) : near;
+                Vector3 p = player.position + dir * Random.Range(from, Mathf.Min(edge, from + 8f));
+                p.y = groundY + ballRadius;
+
+                bool visible = IsOnScreen(p);
+                if ((strict && visible) || !arena.Contains(p, margin) || !IsClear(p)) continue;
+
+                if (visible)
+                {
+                    // Görünen yerde birden belirmesin: kar püskürterek yukarıdan insin
+                    SnowFX.Burst(p + Vector3.up * 2f, 8);
+                    p += Vector3.up * 3f;
+                }
+                point = p;
+                return true;
+            }
         }
 
         point = default;
         return false;
     }
+
+    // Oyuncudan bu yönde dağa kadar olan mesafe
+    float DistanceToEdge(Vector3 dir, float margin)
+    {
+        Arena arena = Arena.Instance;
+        float half = arena.Half - margin;
+        Vector3 rel = player.position - arena.Center;
+        float distance = float.MaxValue;
+        if (Mathf.Abs(dir.x) > 0.001f) distance = Mathf.Min(distance, ((dir.x > 0f ? half : -half) - rel.x) / dir.x);
+        if (Mathf.Abs(dir.z) > 0.001f) distance = Mathf.Min(distance, ((dir.z > 0f ? half : -half) - rel.z) / dir.z);
+        return distance;
+    }
+
+    bool IsClear(Vector3 p)
+    {
+        // Havadan inen top da sayılsın: üst üste doğmasınlar
+        return !Physics.CheckCapsule(p + Vector3.up * 0.05f, p + Vector3.up * 3f, ballRadius, ~0, QueryTriggerInteraction.Ignore);
+    }
+
+    static Vector3 Flat(Vector3 v) { v.y = 0f; return v; }
 
     bool IsOnScreen(Vector3 position)
     {
@@ -231,7 +291,7 @@ public class Spawner : MonoBehaviour
         return v.z > 0f && v.x > -0.05f && v.x < 1.05f && v.y > -0.05f && v.y < 1.05f;
     }
 
-    // Sürüden çok kopan ya da haritadan düşen toplar havuza döner, dalga sistemi yakından yenisini doğurur
+    // Arenadan taşan ya da haritadan düşen toplar havuza döner, dalga sistemi yenisini doğurur
     void RecycleStragglers()
     {
         for (int i = Momentum.Active.Count - 1; i >= 0; i--)
@@ -239,8 +299,18 @@ public class Spawner : MonoBehaviour
             Momentum ball = Momentum.Active[i];
             Vector3 p = ball.transform.position;
             bool fell = p.y < groundY - 5f;
-            bool tooFar = Vector3.Distance(p, player.position) > despawnDistance && !IsOnScreen(p);
-            if (fell || tooFar) ball.Despawn();
+            bool outside = !Arena.Instance.Contains(p, -1.5f);
+            if (!fell && !outside) continue;
+
+            if (ball.Tier <= 2) ball.Despawn();
+            else
+            {
+                // Büyük top ilerleme demek: silme, içeri al
+                Vector3 back = Arena.Instance.Clamp(p, 2f);
+                back.y = groundY + 2f;
+                ball.rb.position = back;
+                ball.rb.linearVelocity = Vector3.zero;
+            }
         }
     }
 }

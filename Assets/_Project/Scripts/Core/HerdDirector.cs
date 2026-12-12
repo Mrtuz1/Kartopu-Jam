@@ -1,7 +1,7 @@
 using UnityEngine;
 
 // Sürünün ortak değerleri:
-//  - zamanla artan ortak sürü hızı (oyuncu hızı da buna bağlı),
+//  - ortak sürü hızı: arena aşamasıyla basamak basamak, aşama içinde de yavaşça artar (oyuncu hızı buna bağlı),
 //  - sürü merkezi ve ortalama uzaklık. Her top kendisi hesaplamasın diye
 //    fizik adımında bir kez burada hesaplanır (n² yerine n).
 [DefaultExecutionOrder(-50)] // toplardan önce çalışsın
@@ -9,22 +9,25 @@ public class HerdDirector : MonoBehaviour
 {
     public static HerdDirector Instance { get; private set; }
 
-    [Header("Sürü hızı (zamanla artar)")]
-    public float startSpeed = 12f;
-    public float speedPerSecond = 0.035f; // 3 dakikada yaklaşık +6
-    public float maxHerdSpeed = 13f;
+    [Header("Sürü hızı (aşama değerleri GameProgress'te)")]
+    public float startSpeed = 7f;
+    public float driftPerSecond = 0.006f;  // zamanla küçük ek artış
+    public float maxDrift = 1f;
+    public float maxHerdSpeed = 13.5f;
+    public float speedChangeRate = 0.5f;   // aşama değişince hız bu kadar/sn yaklaşır
 
     [Header("Oyuncu hızı (sürüden yavaş, yakalanabilelim)")]
     [Range(0.5f, 1f)] public float playerSpeedRatio = 0.95f;
-    public float playerMaxSpeed = 10f;
+    public float playerMaxSpeed = 14f;
 
     public Transform Target { get; set; } // oyuncu (Spawner atar)
     public Vector3 Centroid { get; private set; }
     public float AverageDistance { get; private set; }
     public float Elapsed => Time.time - startTime;
 
-    public float HerdSpeed => Mathf.Min(startSpeed + speedPerSecond * Elapsed, maxHerdSpeed);
+    public float HerdSpeed { get; private set; }
     public float PlayerSpeed => Mathf.Min(HerdSpeed * playerSpeedRatio, playerMaxSpeed);
+    public float SpeedScale => HerdSpeed / startSpeed; // 1 = oyun başı
 
     private float startTime;
 
@@ -32,6 +35,7 @@ public class HerdDirector : MonoBehaviour
     {
         Instance = this;
         startTime = Time.time;
+        HerdSpeed = startSpeed;
     }
 
     void OnDisable()
@@ -39,8 +43,16 @@ public class HerdDirector : MonoBehaviour
         if (Instance == this) Instance = null;
     }
 
+#if UNITY_EDITOR
+    public void SnapSpeed(float speed) { HerdSpeed = speed; } // F8 test kısayolu için
+#endif
+
     void FixedUpdate()
     {
+        float stage = GameProgress.Instance != null ? GameProgress.Instance.Current.herdSpeed : startSpeed;
+        float goal = Mathf.Min(stage + Mathf.Min(driftPerSecond * Elapsed, maxDrift), maxHerdSpeed);
+        HerdSpeed = Mathf.MoveTowards(HerdSpeed, goal, speedChangeRate * Time.fixedDeltaTime);
+
         var balls = Momentum.Active;
         if (balls.Count == 0) return;
 
