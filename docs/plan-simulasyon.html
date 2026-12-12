@@ -1,0 +1,1034 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kartopu Kaos — Plan Simülasyonu</title>
+<meta name="claude:search" content="Kartopu Kaos oyun planını anlatan etkileşimli üstten görünümlü simülasyon. Bir kartopu sürüsü oyuncuyu kovalar, ani manevralarla duvara veya ağaca çarpıp aynı boydaki toplar ezilip birleşir. Adım adım anlatım, ayarlanabilir kaydırıcılar ve oynanabilir mod içerir. Suika benzeri birleştirme ve kaçış oyunu prototipi.">
+<style>
+  :root{
+    --bg:#0d1b2e; --card:#13263f; --card2:#183052; --ink:#e8f3ff; --mute:#8fb0d1; --line:#26446b;
+    --ice:#7fd4ff; --warn:#ff6b6b; --ok:#5eead4; --amber:#ffb84d;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  .app{max-width:1440px;margin:0 auto;padding:16px}
+  header{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 16px;margin-bottom:12px}
+  h1{font-size:22px;margin:0;letter-spacing:.3px}
+  h1 span{color:var(--ice)}
+  .sub{color:var(--mute);font-size:14px}
+  .layout{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:14px;align-items:start}
+  @media(max-width:980px){.layout{grid-template-columns:1fr}}
+  .stage{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px}
+  canvas{width:100%;height:auto;display:block;border-radius:10px;background:#dcecf8;touch-action:none}
+  .stats{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 0}
+  .chip{background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:6px 10px;font-size:13px;color:var(--mute);min-width:92px}
+  .chip b{display:block;color:var(--ink);font-size:17px;font-variant-numeric:tabular-nums}
+  .chip.hot b{color:var(--amber)}
+  .bar{height:6px;background:#0d1b2e;border-radius:4px;margin-top:4px;overflow:hidden}
+  .bar i{display:block;height:100%;background:linear-gradient(90deg,var(--ice),var(--amber));width:0}
+  .controls{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-top:10px}
+  button{font:inherit;background:var(--card2);color:var(--ink);border:1px solid var(--line);border-radius:9px;padding:7px 12px;cursor:pointer}
+  button:hover{border-color:var(--ice)}
+  button.on{background:var(--ice);color:#06223a;border-color:var(--ice);font-weight:600}
+  .seg{display:inline-flex;gap:0}
+  .seg button{border-radius:0}
+  .seg button:first-child{border-radius:9px 0 0 9px}
+  .seg button:last-child{border-radius:0 9px 9px 0}
+  .caption{margin-top:10px;background:var(--card2);border-left:4px solid var(--ice);border-radius:8px;padding:10px 14px;font-size:15px;line-height:1.5;min-height:56px}
+  .caption b{color:var(--ice)}
+  aside{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto}
+  .tabs{display:flex;gap:6px;margin-bottom:10px}
+  .tabs button{flex:1}
+  .steps{display:flex;flex-direction:column;gap:6px}
+  .step{text-align:left;padding:9px 11px}
+  .step.on{background:var(--ice);color:#06223a;border-color:var(--ice);font-weight:600}
+  .doc{font-size:14px;line-height:1.55;color:#cfe3f7;margin:10px 2px}
+  .doc ul{margin:6px 0 0 18px;padding:0}
+  .doc li{margin:3px 0}
+  .doc code{background:#0d1b2e;border-radius:4px;padding:1px 5px;color:var(--amber);font-size:13px}
+  h3{margin:14px 0 6px;font-size:13px;letter-spacing:.8px;text-transform:uppercase;color:var(--mute)}
+  .tune{display:grid;grid-template-columns:1fr auto;gap:2px 8px;font-size:13px;color:var(--mute);align-items:center}
+  .tune input[type=range]{grid-column:1/-1;width:100%;accent-color:var(--ice)}
+  .tune label{display:contents}
+  .tune b{color:var(--ink);font-variant-numeric:tabular-nums}
+  .legend{display:grid;grid-template-columns:repeat(2,1fr);gap:5px;font-size:12.5px;color:var(--mute)}
+  .legend div{display:flex;align-items:center;gap:7px}
+  .dot{width:14px;height:14px;border-radius:50%;border:1px solid #6a8db3;flex:none}
+  .ring{width:14px;height:14px;border-radius:50%;flex:none;background:#fff}
+  .tl{font-size:13.5px;line-height:1.5}
+  .tl table{width:100%;border-collapse:collapse;margin:6px 0 12px}
+  .tl td,.tl th{border-bottom:1px solid var(--line);padding:5px 6px;text-align:left;vertical-align:top}
+  .tl th{color:var(--mute);font-weight:600;font-size:12px}
+  .hide{display:none}
+  .kbd{background:#0d1b2e;border:1px solid var(--line);border-radius:5px;padding:0 6px;font-size:12px}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>❄ <span>Kartopu Kaos</span> — plan simülasyonu</h1>
+    <div class="sub">Sürü seni kovalıyor · ani manevrayla duvara/engele çarptır · aynı boy toplar ezilip birleşir</div>
+  </header>
+
+  <div class="layout">
+    <section class="stage">
+      <canvas id="c" width="1200" height="720"></canvas>
+      <div class="stats">
+        <div class="chip">Skor<b id="sScore">0</b></div>
+        <div class="chip" id="chipCombo">Kombo<b id="sCombo">×1.0</b></div>
+        <div class="chip" style="min-width:150px">Ortak sürü hızı<b id="sHerd">4.0</b><div class="bar"><i id="barHerd"></i></div></div>
+        <div class="chip">Birleşme eşiği<b id="sThr">3.4</b></div>
+        <div class="chip">Manevra kabiliyeti<b id="sTurn">100%</b></div>
+        <div class="chip">Sürü dağınıklığı<b id="sSpread">0</b></div>
+        <div class="chip">Takılan top<b id="sStuck">0</b></div>
+        <div class="chip">Oyuncu hızı<b id="sPl">4.4</b></div>
+        <div class="chip">Top sayısı<b id="sBalls">0</b></div>
+        <div class="chip">Birleşme<b id="sMerges">0</b></div>
+        <div class="chip hide" id="chipHearts">Can<b id="sHearts">❤❤❤</b></div>
+      </div>
+      <div class="controls">
+        <button id="bPause">⏸ Duraklat</button>
+        <button id="bReset">↺ Baştan</button>
+        <button id="bShuffle">🎲 Yeni rastgele düzen</button>
+        <span class="seg" id="speedSeg">
+          <button data-ts="0.35">Yavaş çekim</button>
+          <button data-ts="1" class="on">1×</button>
+          <button data-ts="2">2×</button>
+        </span>
+        <span class="sub" id="playHint" style="display:none"><span class="kbd">WASD</span>/<span class="kbd">oklar</span> hareket · <span class="kbd">Space</span> dash · <span class="kbd">R</span> yeniden</span>
+      </div>
+      <div class="caption" id="caption"></div>
+    </section>
+
+    <aside>
+      <div class="tabs">
+        <button id="tabSim" class="on">Simülasyon</button>
+        <button id="tabPlan">2 günlük plan</button>
+      </div>
+
+      <div id="paneSim">
+        <div class="steps" id="steps"></div>
+        <div class="doc" id="doc"></div>
+
+        <h3>Canlı ayarlar (GameTuning)</h3>
+        <div class="tune">
+          <label><span>Birleşme eşiği (sürü hızının %’si)</span><b id="vThr">85%</b>
+            <input type="range" id="rThr" min="40" max="100" value="85"></label>
+          <label><span>Dönüş çevikliği çarpanı</span><b id="vTurn">0.55×</b>
+            <input type="range" id="rTurn" min="20" max="150" value="55"></label>
+          <label><span>Merge cooldown (sn)</span><b id="vCd">1.0</b>
+            <input type="range" id="rCd" min="2" max="25" value="10"></label>
+          <label><span>Rastgele duvar bloğu sayısı</span><b id="vWall">3</b>
+            <input type="range" id="rWall" min="0" max="8" value="3"></label>
+          <label><span>Hızla manevra kaybı (üs)</span><b id="vAgl">0.80</b>
+            <input type="range" id="rAgl" min="0" max="150" value="80"></label>
+          <label><span>Sürü bağlılığı (hizalanma)</span><b id="vCoh">2.5</b>
+            <input type="range" id="rCoh" min="0" max="40" value="25"></label>
+          <label><span>Sürü hız sınırı (cap)</span><b id="vCap">22</b>
+            <input type="range" id="rCap" min="10" max="36" value="22"></label>
+          <label><span>Oyuncu hız sınırı (cap) — hep sürüden düşük</span><b id="vPcap">14</b>
+            <input type="range" id="rPcap" min="6" max="24" value="14"></label>
+          <label><span>Oyuncu yanal kuvvet (dönüş çevikliği)</span><b id="vPturn">45</b>
+            <input type="range" id="rPturn" min="10" max="90" value="45"></label>
+          <label><span>Oyuncu ivmelenmesi</span><b id="vPacc">14</b>
+            <input type="range" id="rPacc" min="4" max="40" value="14"></label>
+          <label><span>Oyuncu / sürü hız oranı</span><b id="vPr">1.10×</b>
+            <input type="range" id="rPr" min="90" max="130" value="110"></label>
+          <label><span>Top yoğunluğu</span><b id="vDens">1.0×</b>
+            <input type="range" id="rDens" min="5" max="40" value="10"></label>
+          <label><span>Yetişme bonusu (gerideki toplar)</span><b id="vCatch">100%</b>
+            <input type="range" id="rCatch" min="0" max="100" value="100"></label>
+          <label><span>Öndeki toplar yavaşlasın (en çok)</span><b id="vAhead">50%</b>
+            <input type="range" id="rAhead" min="0" max="50" value="50"></label>
+        </div>
+        <div style="margin-top:8px"><button id="bCd" class="on">Cooldown: AÇIK</button></div>
+        <div style="margin-top:8px"><div class="sub" style="margin-bottom:4px">Sürü modu</div>
+          <span class="seg" id="modeSeg"><button data-m="0">Yok</button><button data-m="1">Boids</button><button data-m="2">Merkez (eski)</button><button data-m="3" class="on">Akış alanı (yeni)</button></span></div>
+        <div style="margin-top:8px"><button id="bAvoid">Engelleri dolanma: KAPALI (ataletle çarparlar)</button></div>
+        <div style="margin-top:8px"><button id="bLinks">Sürü bağlarını / akış alanını göster: KAPALI</button></div>
+
+        <h3>Göstergeler</h3>
+        <div class="legend">
+          <div><span class="ring" style="outline:3px solid #ef4444;outline-offset:-3px"></span>Durdu (çarptı)</div>
+          <div><span class="ring" style="outline:3px solid #f59e0b;outline-offset:-3px"></span>Toparlanıyor (ivmeleniyor)</div>
+          <div><span class="ring" style="outline:3px solid #22d3ee;outline-offset:-3px"></span>Merge cooldown</div>
+          <div><span class="ring" style="background:#dff3ff"></span>Kuyruk = anlık hız</div>
+        </div>
+        <h3>Kademeler (T1 → T7)</h3>
+        <div class="legend" id="tierLegend"></div>
+      </div>
+
+      <div id="panePlan" class="hide tl">
+        <h3 style="margin-top:2px">Gün 1 — “Eğlenceli mi?”</h3>
+        <table>
+          <tr><th>Saat</th><th>Ne</th></tr>
+          <tr><td>09–10</td><td>Kickoff, repo + Unity 6000.3.10f1, açık sorular, roller</td></tr>
+          <tr><td>10–13</td><td>Oyuncu + dash · ortak hız · top durum makinesi · primitive placeholder’lar</td></tr>
+          <tr><td>14–17</td><td><b>Birleşme + cooldown</b> · sürü spawner · can/skor · duvar & ağaç</td></tr>
+          <tr><td>17–18:30</td><td><b>Playtest #1</b> “eğlence kapısı”: eşikleri ayarla</td></tr>
+          <tr><td>18:30–21</td><td>UI · buz plakası · çit · cooldown görseli</td></tr>
+          <tr><td>21:00</td><td>Etiket <code>day1-playable</code></td></tr>
+        </table>
+        <h3>Gün 2 — “Hisset ve cilala”</h3>
+        <table>
+          <tr><th>Saat</th><th>Ne</th></tr>
+          <tr><td>09–10</td><td>Taze göz playtest, en önemli 5 hata/his</td></tr>
+          <tr><td>10–13</td><td>Kombo · <b>Çığ</b> · menü · skor kaydı · spawn oku · SFX</td></tr>
+          <tr><td>14–16</td><td>Juice: sarsıntı, hit-stop, ezilme squash, kar parçacığı, müzik</td></tr>
+          <tr><td><b>16:00</b></td><td><b>FEATURE FREEZE</b></td></tr>
+          <tr><td>16–18</td><td>Denge, hata temizliği, performans</td></tr>
+          <tr><td>18–20</td><td>WebGL + Windows build · itch.io sayfası · gönderim</td></tr>
+        </table>
+        <h3>Roller / klasör sahipliği</h3>
+        <ul>
+          <li><b>Oynanış-1:</b> Player, Core (ortak hız, GameManager)</li>
+          <li><b>Oynanış-2:</b> Snowball, Obstacles (durum makinesi, birleşme)</li>
+          <li><b>Sanat:</b> Art/ (3D low-poly, materyaller)</li>
+          <li><b>Ses:</b> Audio/</li>
+          <li><b>UI / sahne sahibi:</b> UI, <code>Game.unity</code> (sahneyi sadece o düzenler)</li>
+        </ul>
+        <h3>Kesilmeyecekler</h3>
+        <div class="doc" style="margin:0">Sürü + ortak hız · sert yüzeyde ezilme · mergeCooldown.<br>Geride kalırsak önce: 2. arena → güçlendiriciler → bumper → buz → kombo.</div>
+        <h3>Gün 1’de karara bağlanacak sorular</h3>
+        <ul>
+          <li>Top–top çarpışması tek başına birleşme yaratsın mı? <i>(plan: hayır)</i></li>
+          <li>Çarpan top sıfır hıza mı insin, hafif sekme mi? <i>(plan: sıfır)</i></li>
+          <li>Ağaç/kaya da duvar gibi birleştirsin mi? <i>(plan: evet)</i></li>
+        </ul>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<script>
+'use strict';
+/* ============================= SABİTLER ============================= */
+let W = 20, H = 12;                         // arena (birim) — büyük haritada 60×36
+const S = 60, VW = 20, VH = 12;             // piksel/birim ve kamera görüş alanı (birim)
+let camX = 10, camY = 6, RDT = .016;
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const TIERS = [null,
+  {n:'Minik',        r:.22, turn:240, acc:8.0, sc:10,   cost:1.0, col:'#f6fcff'},
+  {n:'Küçük',        r:.28, turn:200, acc:7.0, sc:25,   cost:1.8, col:'#dcefff'},
+  {n:'Orta',         r:.35, turn:170, acc:6.0, sc:60,   cost:3.2, col:'#bcdcff'},
+  {n:'Büyük',        r:.44, turn:140, acc:5.0, sc:140,  cost:5.5, col:'#93c5fd'},
+  {n:'Koca',         r:.55, turn:110, acc:4.0, sc:320,  cost:9,   col:'#7aa7f5'},
+  {n:'Dev',          r:.68,turn:85,  acc:3.2, sc:700,  cost:15,  col:'#8b8cf0'},
+  {n:'Dev Çığ Topu', r:.85,turn:60,  acc:2.5, sc:1500, cost:25,  col:'#b07af0'}
+];
+const TREES4 = [{x:5,y:3.2,R:.75},{x:15,y:3.2,R:.85},{x:5,y:8.8,R:.85},{x:15,y:8.8,R:.75}];
+const LAYOUTS = {
+  none:  {trees:[], ice:[]},
+  trees: {trees:[...TREES4,{x:10,y:6,R:.9}], ice:[]},
+  ice:   {trees:TREES4, ice:[{x:7.2,y:4.6,w:5.6,h:2.8}]}
+};
+const STEPS = [
+  { title:'1 · Sürü ve ortak hız', layout:'none', bot:'roam', merge:false, ramp:false,
+    caption:'<b>Hepsi aynı hızda.</b> Büyük/küçük fark etmez: tüm toplar ortak <b>sürü hızıyla</b> gider. Çarpınca hızları <b>kesilir</b>, sonra yeniden <b>ivmelenip</b> sürü hızına dönerler. Fark: <b>çeviklik</b> ve <b>toparlanma ivmesi</b>. (Bu adımda birleşme kapalı.)',
+    doc:['Tüm kartopları <b>ortak maksimum hızda</b> ilerler, sürüden kopmaz.','Yönünü değiştirmesi <b>sınırlı</b>: büyük top = tanker.','Sürü birbirine <b>hizalanır ve bir arada kalır</b>; çarpan top <b>durur</b>, sonra yeniden ivmelenip sürüye yetişir.','Çizgi/kuyruk topun hızını gösterir; hepsi aynı uzunlukta.','Oyuncu hızı her zaman sürüden biraz fazla: <code>min(sürü × 1.10, 14)</code>: oyuncunun kendi cap’i, sürününkinden (22) düşük.'] },
+  { title:'2 · Ani manevra → duvara çarpma', layout:'none', bot:'lure', merge:true, ramp:false,
+    caption:'Demo oyuncu duvara yakın bekliyor, sürü yaklaşınca <b>ani dash</b> yapıyor. Toplar ataletle dönemeyip <b>duvara tam hızda çarpıyor</b>; <b>aynı boy komşusu</b> varsa ezilip birleşiyor. Eşiğin altındaki çarpmalarda birleşme olmuyor (“hız düşük”); top yine de <b>durur</b> ve yeniden ivmelenir.',
+    doc:['Top <b>sert yüzeye</b> çarpınca <b>durur</b> (hız = 0), sonra yeniden <b>ivmelenerek</b> sürü hızına döner.','Çarpma hızı <code>≥ eşik</code> ise, temasta olan <b>aynı kademe</b> en yakın tek top ile ezilip birleşir.','Top–top çarpışması <b>tek başına</b> birleşme yaratmaz.','Yavaş çekim açıp çarpma etiketlerini izle.','Her “Baştan” / <span class="kbd">R</span> ile arenaya <b>rastgele duvar blokları</b> dizilir.'] },
+  { title:'3 · Engeller: ağaç/kaya, buz', layout:'ice', bot:'lure', merge:true, ramp:false,
+    caption:'<b>Ağaç/kaya</b> arenanın ortasında duvar gibi çalışır. <b>Buz plakası</b>: üstündeki toplar ve oyuncu <b>yön değiştiremez</b> → sürü düz gider, arkasından keskin dönersen duvara tam hızda gider.',
+    doc:['Ağaç, kaya, duvar = <b>sert yüzey</b>; hepsi aynı kural.','Buz: dönüş çevikliği <code>×0.15</code> (top ve oyuncu için).','Engeller sürüyü böler; duran toplar yeniden ivmelenirken sürü tekrar toplanır.'] },
+  { title:'4 · Cooldown: zincirleme yok', layout:'trees', bot:'lure', merge:true, ramp:false,
+    caption:'Birleşen top <b>1 sn</b> mavi halka taşır: bu sürede <b>ne ezebilir ne ezilebilir</b>. Sağdaki <b>Cooldown</b> düğmesini kapatırsan yeni top hemen tekrar birleşmeye girebilir ve aynı çarpmada <b>zincirleme</b> (T1→T2→T3…) mümkün olur. Plan: cooldown <b>açık</b>.',
+    doc:['Çarpma olayı başına <b>en fazla bir</b> birleşme.','Yeni top <code>mergeCooldown</code> boyunca birleşemez.','Cooldown’ı kapatıp açarak farkı göster.'] },
+  { title:'5 · Skor → ortak hız artar', layout:'trees', bot:'lure', merge:true, ramp:true,
+    caption:'Skor yükseldikçe <b>hem sürü hem oyuncu hızlanır</b>, birleşme eşiği de sürü hızıyla birlikte yükselir. Hız arttıkça <b>manevra kabiliyeti düşer</b>: toplar daha geniş kavisle döner, yüksek hızda sürü dönemez ve duvara <b>toplu</b> çarpar. (Hızlandırılmış skor demosu.)',
+    doc:['<code>sürüHızı = min(4 + 0.0013 × skor, 22)</code> (cap ve artış hızı yükseltildi)','<code>oyuncuHızı = min(sürüHızı × 1.10, 14)</code> — oyuncu cap’i 14 < sürü cap’i 22: sürü hızı ~12.7’yi geçince <b>düz kaçarak</b> kurtulamazsın, manevra/dash zorunlu','<code>dönüş = taban × (4 / sürüHızı)^0.8</code>: hızlandıkça toplar dönemez, sürüden ayrılmaz.','<code>eşik = sürüHızı × %85</code> (kaydırıcıdan değişir)','Toparlanma ivmesi de sürü hızıyla orantılı artar (toparlanma süresi sabit kalır).'] },
+  { title:'6 · Sürü takılmadan nasıl akar?', layout:'trees', bot:'lure', merge:true, ramp:false, links:true,
+    caption:'<b>Toplar duvarı dolanmaz:</b> hepsi doğrudan seni hedefler, ivmelenir, dönüşleri sınırlı olduğu için duramaz → duvara/ağaca çarpıp <b>durur ve yeniden ivmelenir</b> (birleşme burada olur). Akış alanı (mavi oklar) yalnızca <b>takılan</b> topu (mor halka) 1.8 sn’de kurtarmak için kullanılır.',
+    doc:['<b>Önceki hata:</b> akış alanı her zaman açıktı → toplar duvarı dolanıyor, çarpmıyor, birleşme olmuyordu.','<b>1 · Doğrudan kovalama:</b> her top doğrudan seni hedefler; yön değiştirme hızı tier’e ve sürü hızına göre sınırlı (atalet). Sen ani dönünce toplar dönemeyip duvara/ağaca <b>tam hızda çarpar</b>.','<b>2 · Çarpınca:</b> durur (0.15 sn), sıfırdan ivmelenir; eşik üstü darbede komşu aynı boy top birleşir.','<b>3 · Akış alanı yalnız kurtarma:</b> duvara dik saplanıp ilerleyemeyen top (takılma bekçisi, 0.5 sn) 1.8 sn akış alanını izleyip duvarı dolanır. “Engelleri dolanma” düğmesiyle hep açılabilir (karşılaştırma).','<b>4 · Öncelikli itme:</b> çakışmada hızlı/ağır olan yavaşı iter → duran top tıkaç olmaz.','<b>5 · Yol-bazlı rubber-band + yan çekim:</b> geride kalan hızlanır, öndeki yavaşlar; sürü merkezi yalnızca yanlardan toplar, hedef olmaz.'] },
+  { title:'7 · Sen oyna', layout:'ice', bot:'player', merge:true, ramp:false, big:true, dens:3,
+    caption:'<b>Büyük harita, kamera seni takip ediyor (sağ üstte mini harita).</b> Sürüyü duvara/engele çek, sonra ani dön! WASD/oklar ile hareket, <b>Space/Shift</b> ile dash (hasar yok). Toplara değersen can gider. Birleşince skor ve kombo artar.',
+    doc:['3 kalp, hasar sonrası 1.5 sn dokunulmazlık.','Dash: 0.2 sn, bekleme 1.2 sn, sonrası kısa yavaşlama.','Skor yükseldikçe oyun hızlanır.'] }
+];
+const P_ = { thr:.85, turnMul:.55, cdOn:true, cooldown:1.0, reach:.38, ts:1, paused:false, wallN:3,
+             hk:.0013, hcap:22, pcap:14, pacc:14, pbrake:30, plat:45, pfree:20, pr:1.1, agl:.8, coh:2.5,
+             mode:3, avoid:false, latMax:1.6, catch:1, gjoin:6.5, dens:1, links:false, ahead:.5, leash:true, joinSpawn:true };   // mode: 0 yok, 1 boids, 2 merkez (eski), 3 akış alanı (yeni)   // sürü hız artışı, hız sınırı (cap), oyuncu/sürü oranı
+let stepIdx = 0, cfg = STEPS[0], layout = LAYOUTS.none, G;
+
+/* ============================= YARDIMCI ============================= */
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const rnd=(a,b)=>a+Math.random()*(b-a);
+const angDiff=(a,b)=>{let d=a-b;while(d>Math.PI)d-=2*Math.PI;while(d<-Math.PI)d+=2*Math.PI;return d;};
+const herdSpeed=()=>Math.min(4+P_.hk*G.score,P_.hcap);
+// oyuncu hızı da sürüyle artar ama KENDİ cap'inde durur; sürü cap'i her zaman oyuncununkinden yüksektir → yüksek hızda manevra zorunlu
+const playerSpeed=()=>Math.min(herdSpeed()*P_.pr,P_.pcap);
+// hız arttıkça dönüş kabiliyeti azalır: factor = (4/Hs)^agl  (0.25 – 1)
+const turnFactor=Hs=>clamp(Math.pow(4/Hs,P_.agl),.25,1);
+// sürü bağlılığı: oyuncu yönüne + komşuların ortalama yönüne (hizalanma) + komşu merkezine (yaklaşma) doğru
+/* ---- Akış alanı: oyuncudan başlayan tek bir yol-maliyet alanı (Dijkstra/SPFA, 1 birimlik hücreler) ----
+   Her top bulunduğu hücrenin yönünü izler → engelleri dolanır, hedef dışında yerel minimum yoktur.
+   Tek alan tüm toplar için hesaplanır (maliyet top sayısından bağımsız). Engel yoksa top doğrudan oyuncuya gider. */
+const FF={cols:0,rows:0,blocked:null,cost:null,dx:null,dy:null,ok:false,t:0};
+function buildBlocked(){
+  FF.cols=Math.ceil(W);FF.rows=Math.ceil(H);const n=FF.cols*FF.rows;
+  FF.blocked=new Uint8Array(n);FF.cost=new Float32Array(n);FF.dx=new Float32Array(n);FF.dy=new Float32Array(n);FF.ok=false;
+  for(let j=0;j<FF.rows;j++)for(let i=0;i<FF.cols;i++){
+    const x=i+.5,y=j+.5;let bl=0;
+    for(const tr of layout.trees) if(Math.hypot(x-tr.x,y-tr.y)<tr.R+.5){bl=1;break;}
+    if(!bl) for(const w of layout.walls) if(rectCircleDist(w,x,y)<.5){bl=1;break;}
+    FF.blocked[j*FF.cols+i]=bl;
+  }
+}
+function recomputeField(){
+  const cols=FF.cols,rows=FF.rows,blocked=FF.blocked,cost=FF.cost,n=cols*rows;
+  cost.fill(Infinity);
+  const P=G.player,s=clamp(Math.floor(P.y),0,rows-1)*cols+clamp(Math.floor(P.x),0,cols-1);
+  cost[s]=0;const q=[s],inq=new Uint8Array(n);inq[s]=1;let qi=0;
+  while(qi<q.length){
+    const c=q[qi++];inq[c]=0;const ci=c%cols,cj=(c/cols)|0;
+    for(let dj=-1;dj<=1;dj++)for(let di=-1;di<=1;di++){
+      if(!di&&!dj)continue;
+      const ni=ci+di,nj=cj+dj;if(ni<0||nj<0||ni>=cols||nj>=rows)continue;
+      const nn=nj*cols+ni;if(blocked[nn])continue;
+      if(di&&dj&&(blocked[cj*cols+ni]||blocked[nj*cols+ci]))continue;   // köşe kesme yok
+      const nc=cost[c]+(di&&dj?1.4142:1);
+      if(nc<cost[nn]-1e-6){cost[nn]=nc;if(!inq[nn]){inq[nn]=1;q.push(nn);}}
+    }
+  }
+  for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
+    const c=j*cols+i;FF.dx[c]=FF.dy[c]=0;
+    if(!isFinite(cost[c])||blocked[c])continue;
+    let vx=0,vy=0;
+    for(let dj=-1;dj<=1;dj++)for(let di=-1;di<=1;di++){
+      if(!di&&!dj)continue;
+      const ni=i+di,nj=j+dj;if(ni<0||nj<0||ni>=cols||nj>=rows)continue;
+      const nn=nj*cols+ni;if(blocked[nn]||!isFinite(cost[nn]))continue;
+      if(di&&dj&&(blocked[j*cols+ni]||blocked[nj*cols+i]))continue;
+      const diff=cost[c]-cost[nn];
+      if(diff>0){const d=Math.hypot(di,dj);vx+=di/d*diff;vy+=dj/d*diff;}
+    }
+    const l=Math.hypot(vx,vy);if(l>1e-6){FF.dx[c]=vx/l;FF.dy[c]=vy/l;}
+  }
+  FF.ok=true;
+}
+function sampleField(x,y){
+  if(!FF.ok)return null;
+  const gx=x-.5,gy=y-.5,i0=Math.floor(gx),j0=Math.floor(gy),fx=gx-i0,fy=gy-j0;let vx=0,vy=0;
+  for(let dj=0;dj<2;dj++)for(let di=0;di<2;di++){
+    const i=i0+di,j=j0+dj;if(i<0||j<0||i>=FF.cols||j>=FF.rows)continue;
+    const w=(di?fx:1-fx)*(dj?fy:1-fy),c=j*FF.cols+i;vx+=FF.dx[c]*w;vy+=FF.dy[c]*w;
+  }
+  const l=Math.hypot(vx,vy);return l>.05?{x:vx/l,y:vy/l}:null;
+}
+function clearLine(x0,y0,x1,y1){
+  const d=Math.hypot(x1-x0,y1-y0);if(d<1.5)return true;
+  const st=Math.ceil(d/.5);
+  for(let k=1;k<st;k++){
+    const u=k/st;if(u*d<.9||(1-u)*d<.9)continue;
+    const i=Math.floor(x0+(x1-x0)*u),j=Math.floor(y0+(y1-y0)*u);
+    if(i>=0&&j>=0&&i<FF.cols&&j<FF.rows&&FF.blocked[j*FF.cols+i])return false;
+  }
+  return true;
+}
+function pathDist(b){   // oyuncuya yol uzaklığı (birim)
+  if(FF.ok){const i=clamp(Math.floor(b.x),0,FF.cols-1),j=clamp(Math.floor(b.y),0,FF.rows-1),v=FF.cost[j*FF.cols+i];if(isFinite(v))return v;}
+  return Math.hypot(b.x-G.player.x,b.y-G.player.y)*1.2+3;
+}
+function flowAngle(b,P){
+  if(clearLine(b.x,b.y,P.x,P.y)||!FF.ok) return Math.atan2(P.y-b.y,P.x-b.x);   // engel yok → doğrudan kovala
+  const f=sampleField(b.x,b.y);
+  return f?Math.atan2(f.y,f.x):Math.atan2(P.y-b.y,P.x-b.x);
+}
+let GR={};   // kalıcı grup (paket) istatistikleri: merkez, ortalama yön, sayı
+function computeGroups(){
+  GR={};
+  for(const b of G.balls){
+    if(b.dead)continue;
+    const g=GR[b.g]||(GR[b.g]={cx:0,cy:0,ax:0,ay:0,n:0,pdS:0});
+    g.cx+=b.x;g.cy+=b.y;g.ax+=Math.cos(b.ang);g.ay+=Math.sin(b.ang);g.n++;
+    const pd=P_.mode===3?pathDist(b):0;b.pd=pd;g.pdS+=pd;
+  }
+  for(const k in GR){const g=GR[k];g.pd=g.pdS/g.n;g.cx/=g.n;g.cy/=g.n;const l=Math.hypot(g.ax,g.ay)||1;g.hx=g.ax/l;g.hy=g.ay/l;}
+  G.gm=(G.gm||0)+1; if(G.gm%60===0) mergeGroups();
+}
+// birbirine yaklaşan gruplar tek sürü olur (kopan parçalar geri katılır)
+function mergeGroups(){
+  const ks=Object.keys(GR);
+  for(let i=0;i<ks.length;i++){
+    const a=GR[ks[i]]; if(!a)continue;
+    for(let j=i+1;j<ks.length;j++){
+      const c=GR[ks[j]]; if(!c)continue;
+      if(Math.hypot(a.cx-c.cx,a.cy-c.cy)<(a.n===1||c.n===1?P_.gjoin*2:P_.gjoin)){
+        const big=a.n>=c.n?ks[i]:ks[j], small=a.n>=c.n?ks[j]:ks[i];
+        for(const b of G.balls) if(String(b.g)===small) b.g=+big;
+        GR[big].n+=GR[small].n; delete GR[small];
+        if(small===ks[i]) break;
+      }
+    }
+  }
+}
+function spreadVal(){
+  let s=0,n=0;
+  for(const b of G.balls){const g=GR[b.g]; if(g){s+=Math.hypot(b.x-g.cx,b.y-g.cy);n++;}}
+  return n?s/n:0;
+}
+// istenen yön: 0 = sadece oyuncu | 1 = boids (komşular) | 2 = grup bağı (ortak yön + tasma)
+function herdWant(b,P){
+  if(P_.mode===3){
+    // YENİ: her top DOĞRUDAN oyuncuyu hedefler (akış alanı = engeli dolanan doğrudan yol). Merkez hedef değil, sadece YAN çekim:
+    // gruba doğru çekimin yalnız akışa DİK bileşeni uygulanır → merkez topu oyuncudan uzağa/engele çekemez, yalnız yanlarda toplar.
+    const fa=((P_.avoid||b.flowT>0)?flowAngle(b,P):Math.atan2(P.y-b.y,P.x-b.x))+(b.nudgeT>0?b.nudge:0);   // varsayılan: DOĞRUDAN hedef (engeli dolanmaz → ataletle çarpar); akış alanı yalnız takılınca (flowT) ya da 'dolan' açıksa
+    const g=GR[b.g]; if(!g||g.n<2||P_.coh<=0) return fa;
+    const fx=Math.cos(fa),fy=Math.sin(fa),dx=g.cx-b.x,dy=g.cy-b.y,d=Math.hypot(dx,dy);
+    if(d<1.2||!clearLine(b.x,b.y,g.cx,g.cy)) return fa;          // merkez engelin arkasındaysa görmezden gel
+    const ux=dx/d,uy=dy/d,dot=ux*fx+uy*fy,px=ux-dot*fx,py=uy-dot*fy;
+    const w=Math.min(P_.latMax,P_.coh*.4*clamp((d-1.2)/3,0,3));
+    return Math.atan2(fy+w*py,fx+w*px);
+  }
+  let tx=P.x-b.x,ty=P.y-b.y;const l=Math.hypot(tx,ty)||1;tx/=l;ty/=l;
+  const k=P_.coh;
+  if(P_.mode===0||k<=0) return Math.atan2(ty,tx);
+  if(P_.mode===1){
+    let ax=0,ay=0,cx=0,cy=0,n=0;
+    for(const o of G.balls){
+      if(o===b||o.dead)continue;
+      const dx=o.x-b.x,dy=o.y-b.y,d=Math.hypot(dx,dy);
+      if(d<4){ax+=Math.cos(o.ang);ay+=Math.sin(o.ang);cx+=dx;cy+=dy;n++;}
+    }
+    if(!n) return Math.atan2(ty,tx);
+    const al=Math.hypot(ax,ay)||1, cl=Math.hypot(cx,cy)||1;
+    return Math.atan2(ty+k*(ay/al+.3*cy/cl), tx+k*(ax/al+.3*cx/cl));
+  }
+  const g=GR[b.g]; if(!g||g.n<2) return Math.atan2(ty,tx);
+  const dx=g.cx-b.x,dy=g.cy-b.y,d=Math.hypot(dx,dy)||1;
+  const pull=clamp((d-1.2)/3,0,3);            // yumuşak tasma: gruptan uzaklaştıkça çekim artar
+  const leash=2.0+.45*Math.sqrt(g.n);         // sert tasma: sınır aşılınca oyuncuyu bırakıp gruba döner
+  const s=P_.leash?clamp((d-leash)/2,0,1):0;
+  return Math.atan2(ty*(1-s)+k*(g.hy+pull*dy/d)+s*3*dy/d, tx*(1-s)+k*(g.hx+pull*dx/d)+s*3*dx/d);
+}
+/* ===== KUVVET TABANLI HAREKET (oyuncu + toplar) =====
+   Her entity'nin bir hız VEKTÖRÜ var. İstenen yöne bir kuvvet (ivme) uygulanır:
+   • hızın yönündeki bileşen   → aF (hızlanma) ya da aB (ters yöne basınca FREN, durunca ters yöne ivmelenir)
+   • hızın dikine bileşen      → aL (yanal kuvvet): dönüş = aL / hız  → hız arttıkça dönüş çemberi büyür (atalet)
+   Ters yöne basmak: önce fren, sonra durma, sonra geri ivmelenme. Sağa/sola basmak: yan kuvvetle yay çizerek döner. */
+function applyForce(e,dx,dy,aF,aB,aL,dt){
+  const sp=Math.hypot(e.vx,e.vy);
+  if(sp<.3){e.vx+=dx*aF*dt;e.vy+=dy*aF*dt;return;}
+  const hx=e.vx/sp,hy=e.vy/sp,al=dx*hx+dy*hy,lx=dx-al*hx,ly=dy-al*hy,fa=(al>=0?aF:aB)*al;
+  e.vx+=(hx*fa+lx*aL)*dt;e.vy+=(hy*fa+ly*aL)*dt;
+}
+function capSpeed(e,cap,rate,dt){   // hız sınırı: sınırın üstündeyse rate ile (ya da rate=Infinity ise anında) düşür
+  const sp=Math.hypot(e.vx,e.vy);if(sp<=cap)return;
+  const ns=Math.max(cap,sp-rate*dt);e.vx*=ns/sp;e.vy*=ns/sp;
+}
+// sert yüzeye çarpan top YAVAŞLAMAZ: yönü yüzey boyunca kayar (sürü ile birlikte devam eder)
+function slideAlong(b,nx,ny){   // yüzeye doğru olan hız bileşenini sil; teğet bileşen kalır → yüzey boyunca kayar
+  const d=b.vx*nx+b.vy*ny;
+  if(d<0){b.vx-=d*nx;b.vy-=d*ny;}
+}
+const onIce=(x,y)=>layout.ice.some(z=>x>z.x&&x<z.x+z.w&&y>z.y&&y<z.y+z.h);
+function rectCircleDist(w,x,y){const cx=clamp(x,w.x,w.x+w.w),cy=clamp(y,w.y,w.y+w.h);return Math.hypot(x-cx,y-cy);}
+function rectsGap(a,b){const dx=Math.max(b.x-(a.x+a.w),a.x-(b.x+b.w),0),dy=Math.max(b.y-(a.y+a.h),a.y-(b.y+b.h),0);return Math.hypot(dx,dy);}
+// daire–dikdörtgen çarpışması: dışarı itme noktası + yüzey normali
+function pushOutRect(x,y,r,w){
+  const cx=clamp(x,w.x,w.x+w.w),cy=clamp(y,w.y,w.y+w.h),dx=x-cx,dy=y-cy,d=Math.hypot(dx,dy);
+  if(d>=r) return null;
+  if(d>1e-6) return {nx:dx/d,ny:dy/d,x:cx+dx/d*r,y:cy+dy/d*r,cx,cy};
+  const l=x-w.x,rr=w.x+w.w-x,tp=y-w.y,bt=w.y+w.h-y,m=Math.min(l,rr,tp,bt);
+  if(m===l)  return {nx:-1,ny:0,x:w.x-r,y,cx:w.x,cy:y};
+  if(m===rr) return {nx:1,ny:0,x:w.x+w.w+r,y,cx:w.x+w.w,cy:y};
+  if(m===tp) return {nx:0,ny:-1,x,y:w.y-r,cx:x,cy:w.y};
+  return {nx:0,ny:1,x,y:w.y+w.h+r,cx:x,cy:w.y+w.h};
+}
+// arenanın aralarına rastgele duvar blokları (yatay/dikey), birbirine ve engellere çarpmayacak şekilde
+function genWalls(n,avoid){
+  const out=[];
+  for(let i=0;i<n;i++){
+    for(let k=0;k<100;k++){
+      const horiz=Math.random()<.5, w=horiz?rnd(2.4,4.6):.5, h=horiz?.5:rnd(2,3.8);
+      const r={x:rnd(2.2,W-2.2-w),y:rnd(2.2,H-2.2-h),w,h,flash:0};
+      if(avoid.some(a=>rectCircleDist(r,a.x,a.y)<a.r)) continue;
+      if(layout.trees.some(t=>rectCircleDist(r,t.x,t.y)<t.R+2.0)) continue;
+      if(layout.ice.some(z=>rectsGap(r,z)<.8)) continue;
+      if(out.some(o=>rectsGap(r,o)<2.4)) continue;
+      out.push(r);break;
+    }
+  }
+  return out;
+}
+
+/* ============================= DÜNYA ============================= */
+function newBall(tier,x,y,tx,ty){
+  const t=TIERS[tier];
+  return {id:G.nextId++,t:tier,x,y,ang:Math.atan2(ty-y,tx-x),v:herdSpeed(),vc:herdSpeed(),vx:Math.cos(Math.atan2(ty-y,tx-x))*herdSpeed(),vy:Math.sin(Math.atan2(ty-y,tx-x))*herdSpeed(),stun:0,cd:0,hitCd:0,dead:false,g:0,ox:x,oy:y,flowT:0,accC:0,accA:0,wt:0,stuck:false,ghost:0,nudge:0,nudgeT:0,pd:0};
+}
+// büyük harita: rastgele ağaçlar ve buz plakaları
+function genBigObstacles(sx,sy){
+  const placed=[];
+  for(let i=0;i<34;i++) for(let k=0;k<60;k++){
+    const R=rnd(.7,.95),x=rnd(3,W-3),y=rnd(3,H-3);
+    if(Math.hypot(x-sx,y-sy)<7)continue;
+    if(placed.some(p=>Math.hypot(p.x-x,p.y-y)<p.R+R+2.8))continue;
+    placed.push({x,y,R});break;
+  }
+  layout.trees=placed;
+  for(let i=0;i<6;i++) for(let k=0;k<60;k++){
+    const w=rnd(4,8),h=rnd(2.5,5),x=rnd(2,W-2-w),y=rnd(2,H-2-h),z={x,y,w,h};
+    if(rectCircleDist(z,sx,sy)<4)continue;
+    if(layout.trees.some(tr=>rectCircleDist(z,tr.x,tr.y)<tr.R+.8))continue;
+    if(layout.ice.some(o=>rectsGap(z,o)<2))continue;
+    layout.ice.push(z);break;
+  }
+}
+function resetWorld(){
+  W=cfg.big?60:20; H=cfg.big?36:12;
+  const sx=W/2, sy=H/2;
+  if(cfg.big){layout.trees=[];layout.ice=[];genBigObstacles(sx,sy);}
+  layout.walls=stepIdx===0?[]:genWalls(cfg.big?P_.wallN*6:P_.wallN,
+      cfg.big?[{x:sx,y:sy,r:6}]:[{x:10,y:6,r:2.3},{x:2,y:6,r:2.3},{x:3.6,y:3,r:2.3}]);
+  G={t:0,balls:[],parts:[],floats:[],pulses:[],score:0,combo:0,comboT:0,hearts:3,over:false,flash:0,
+     pending:[],spawnCd:0,nextId:1,nextGroup:1,gm:0,merges:0,
+     player:{x:sx,y:sy,vx:0,vy:0,ang:0,v:0,dashT:0,dashCd:0,inv:0,r:.3,fx:1,fy:0,slow:0,ddx:1,ddy:0},
+     bot:{mode:'approach',tx:sx,ty:sy,nx:0,ny:0,tt:0,hold:0,dx:0,dy:0,jd:0,roam:0}};
+  camX=clamp(sx,VW/2,Math.max(VW/2,W-VW/2)); camY=clamp(sy,VH/2,Math.max(VH/2,H-VH/2));
+  if(cfg.big){
+    {const a0=rnd(0,6.28),d0=rnd(11,14),hx=clamp(sx+Math.cos(a0)*d0,4,W-4),hy=clamp(sy+Math.sin(a0)*d0,4,H-4),gid=G.nextGroup++;
+      for(let i=0;i<5;i++){const a=rnd(0,6.28),d=rnd(0,2.8);spawnPack(i%3?1:2,5+Math.floor(rnd(0,3)),hx+Math.cos(a)*d,hy+Math.sin(a)*d,true,gid);}}   // başlangıçta TEK sürü
+  } else { spawnPack(1,6,2.0,6.0,true); spawnPack(2,4,3.6,3.0,true); }
+  buildBlocked();
+  computeGroups();
+}
+function spawnPack(tier,n,px,py,silent,join){
+  const P=G.player;
+  const placed=[];
+  for(let i=0;i<n;i++){
+    const r=TIERS[tier].r;
+    for(let k=0;k<40;k++){
+      const x=px+rnd(-.9,.9)*(1+n*.08), y=py+rnd(-.9,.9)*(1+n*.08);
+      if(placed.every(o=>Math.hypot(o.x-x,o.y-y)>r*2+.05)){placed.push({x,y});break;}
+    }
+  }
+  const gid=join||G.nextGroup++;
+  for(const p of placed){const nb=newBall(tier,clamp(p.x,TIERS[tier].r,W-TIERS[tier].r),clamp(p.y,TIERS[tier].r,H-TIERS[tier].r),P.x,P.y);nb.g=gid;G.balls.push(nb);}
+}
+
+/* ============================= BİRLEŞME ============================= */
+function addFloat(x,y,text,col,big){G.floats.push({x,y,text,col,t:1.5,big:!!big});}
+function puff(x,y,n,col){for(let i=0;i<n;i++){const a=rnd(0,6.28),s=rnd(1,3.5);G.parts.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,t:rnd(.4,.8),col:col||'#fff'});}}
+
+function tryMerge(b,vn,depth){
+  const Hs=herdSpeed(), thr=P_.thr*Hs;
+  if(!cfg.merge) return 'off';
+  if(vn<thr) return 'slow';
+  if(b.cd>0) return 'cd';
+  let best=null,bd=1e9,cdNear=false;
+  for(const o of G.balls){
+    if(o===b||o.dead||o.t!==b.t) continue;
+    const gap=Math.hypot(o.x-b.x,o.y-b.y)-(TIERS[o.t].r+TIERS[b.t].r);
+    if(gap<P_.reach){ if(o.cd>0){cdNear=true;continue;} if(gap<bd){bd=gap;best=o;} }
+  }
+  if(!best) return cdNear?'cd':'alone';
+  const t=b.t, x=(b.x+best.x)/2, y=(b.y+best.y)/2;
+  b.dead=best.dead=true;
+  G.comboT>0 ? G.combo++ : (G.combo=0); G.comboT=3;
+  const mult=1+.25*G.combo, gain=Math.round(TIERS[t].sc*mult);
+  G.score+=gain; G.merges++;
+  G.pulses.push({x,y,r:TIERS[t].r,t:.5,col:'#4ade80'});
+  if(t===7){
+    G.flash=1; let n=0;
+    for(const o of G.balls){ if(!o.dead&&o.t<=4){o.dead=true;n++;puff(o.x,o.y,6);} }
+    G.score+=2000; G.hearts=Math.min(3,G.hearts+1);
+    addFloat(x,y,'ÇIĞ!  +2000',  '#f59e0b',true); puff(x,y,40,'#fff');
+    return 'avalanche';
+  }
+  const nb=newBall(t+1,x,y,G.player.x,G.player.y);
+  nb.g=b.g; nb.ang=b.ang; nb.v=0; nb.vc=0; nb.vx=nb.vy=0; nb.stun=.15; nb.cd=P_.cdOn?P_.cooldown:0;
+  G.balls.push(nb);
+  addFloat(x,y-TIERS[t+1].r-.1,`T${t}+T${t} → T${t+1}  +${gain}`+(G.combo>0?`  ×${mult.toFixed(2)}`:''),'#15803d');
+  puff(x,y,14);
+  if(!P_.cdOn && depth<6){ tryMerge(nb,vn,depth+1); }   // cooldown kapalıyken zincirleme
+  return 'merged';
+}
+
+function onHit(b,vn,x,y,obj){
+  if(b.hitCd>0) return;
+  b.hitCd=.5; b.v=0; b.vc=0; b.vx=b.vy=0; b.stun=.15;   // çarpınca hız kesilir, kısa bekleme, sonra yeniden ivmelenir
+  const Hs=herdSpeed(), thr=P_.thr*Hs;
+  const res=tryMerge(b,vn,0);
+  G.pulses.push({x,y,r:.35,t:.35,col:res==='merged'||res==='avalanche'?'#4ade80':'#94a3b8'});
+  if(obj) obj.flash=.3;
+  if(res==='slow'&&vn>.45*Hs) addFloat(b.x,b.y-TIERS[b.t].r-.2,`hız düşük ${vn.toFixed(1)} < ${thr.toFixed(1)}`,'#64748b');
+  else if(res==='alone') addFloat(b.x,b.y-TIERS[b.t].r-.2,'yanında aynı boy yok','#64748b');
+  else if(res==='cd') addFloat(b.x,b.y-TIERS[b.t].r-.2,'cooldown!','#0891b2');
+}
+
+/* ============================= OYUNCU / BOT ============================= */
+const keys={};
+addEventListener('keydown',e=>{ if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key)&&cfg.bot==='player')e.preventDefault(); keys[e.key.toLowerCase()]=true; if(e.key.toLowerCase()==='r')resetWorld(); });
+addEventListener('keyup',e=>{keys[e.key.toLowerCase()]=false;});
+
+function nearestBalls(p,n){return [...G.balls].filter(b=>!b.dead).sort((a,b)=>Math.hypot(a.x-p.x,a.y-p.y)-Math.hypot(b.x-p.x,b.y-p.y)).slice(0,n);}
+function botControl(dt){
+  const P=G.player,B=G.bot,Hs=herdSpeed(),sp=playerSpeed();
+  if(cfg.bot==='roam'){
+    B.roam+=dt*.55*(Hs/4);
+    const tx=10+6.5*Math.cos(B.roam), ty=6+3.2*Math.sin(B.roam*1.3);
+    return {dx:tx-P.x,dy:ty-P.y,dash:false};
+  }
+  const near=nearestBalls(P,5);
+  if(!near.length) return {dx:0,dy:0,dash:false};
+  const cx=near.reduce((s,b)=>s+b.x,0)/near.length, cy=near.reduce((s,b)=>s+b.y,0)/near.length;
+  B.tt+=dt;
+  if(B.mode==='approach'){
+    // aday hedefler: 4 duvar + ağaçlar
+    const cands=[], off=1.0;
+    const mk=(tx,ty,nx,ny)=>{ tx=clamp(tx,1.2,W-1.2); ty=clamp(ty,1.2,H-1.2);
+      let c=Math.hypot(P.x-tx,P.y-ty)+(Math.hypot(cx-tx,cy-ty)<3?6:0);
+      if((cx-tx)*nx+(cy-ty)*ny<.6) c+=8;          // sürü duvar tarafında kalmasın
+      cands.push({tx,ty,nx,ny,c}); };
+    mk(off,P.y,1,0); mk(W-off,P.y,-1,0); mk(P.x,off,0,1); mk(P.x,H-off,0,-1);
+    for(const t of layout.trees){
+      let ux=cx-t.x,uy=cy-t.y;const l=Math.hypot(ux,uy)||1;ux/=l;uy/=l;
+      mk(t.x+ux*(t.R+off),t.y+uy*(t.R+off),ux,uy);
+    }
+    const blocked=(x,y)=>layout.walls.some(w=>rectCircleDist(w,x,y)<.7)||layout.trees.some(t=>Math.hypot(t.x-x,t.y-y)<t.R+.7);
+    for(const w of layout.walls){
+      for(const [nx,ny] of [[0,-1],[0,1],[-1,0],[1,0]]){
+        let tx,ty;
+        if(nx===0){tx=clamp(P.x,w.x+.2,w.x+w.w-.2);ty=ny<0?w.y-off:w.y+w.h+off;}
+        else{ty=clamp(P.y,w.y+.2,w.y+w.h-.2);tx=nx<0?w.x-off:w.x+w.w+off;}
+        if(blocked(tx,ty))continue;
+        mk(tx,ty,nx,ny);
+      }
+    }
+    cands.sort((a,b)=>a.c-b.c);
+    const c=cands[0]; B.tx=c.tx;B.ty=c.ty;B.nx=c.nx;B.ny=c.ny; B.mode='go'; B.tt=0;
+  }
+  if(B.mode==='go'){
+    const d=Math.hypot(B.tx-P.x,B.ty-P.y);
+    if(d<.35||B.tt>7){B.mode='wait';B.tt=0;}
+    else return {dx:B.tx-P.x,dy:B.ty-P.y,dash:false};
+  }
+  if(B.mode==='wait'){
+    const nb=near[0], d=Math.hypot(nb.x-P.x,nb.y-P.y);
+    const jukeD=1.25+TIERS[nb.t].r+.12*Hs;
+    if(d<jukeD||B.tt>5){
+      // teğet yön: sürünün yanal ofsetinin tersi
+      const tx=-B.ny,ty=B.nx;
+      let lat=(nb.x-P.x)*tx+(nb.y-P.y)*ty, s=lat>0?-1:1;
+      const fx=P.x+tx*s*3,fy=P.y+ty*s*3;
+      if(fx<1||fx>W-1||fy<1||fy>H-1) s=-s;
+      B.dx=tx*s;B.dy=ty*s;B.mode='juke';B.tt=0;
+      return {dx:B.dx,dy:B.dy,dash:true};
+    }
+    return {dx:0,dy:0,dash:false};
+  }
+  if(B.mode==='juke'){
+    if(B.tt>1.0){B.mode='approach';B.tt=0;}
+    return {dx:B.dx,dy:B.dy,dash:false};
+  }
+  return {dx:0,dy:0,dash:false};
+}
+function playerInput(){
+  let dx=0,dy=0;
+  if(keys['a']||keys['arrowleft'])dx--; if(keys['d']||keys['arrowright'])dx++;
+  if(keys['w']||keys['arrowup'])dy--;   if(keys['s']||keys['arrowdown'])dy++;
+  return {dx,dy,dash:!!(keys[' ']||keys['shift'])};
+}
+function updatePlayer(dt){
+  const P=G.player,Hs=herdSpeed(),sp=playerSpeed();
+  const ctl=cfg.bot==='player'?playerInput():botControl(dt);
+  P.inv=Math.max(0,P.inv-dt);P.dashCd=Math.max(0,P.dashCd-dt);
+  const l=Math.hypot(ctl.dx,ctl.dy);
+  if(l>.1){P.fx=ctl.dx/l;P.fy=ctl.dy/l;}
+  if(ctl.dash&&P.dashCd<=0&&P.dashT<=0){P.dashT=.22;P.dashCd=1.2;P.slow=.3;P.ddx=P.fx;P.ddy=P.fy;puff(P.x,P.y,6,'#ffd2a8');}
+  const ice=onIce(P.x,P.y)?.35:1;
+  const ox=P.x,oy=P.y;
+  if(P.dashT>0){   // DASH: kuvvetten bağımsız anlık itki — yönü anında çevirir, hasar yok; bitince hız korunur
+    P.dashT-=dt;const k=P.dashT>0?2.2:1;P.vx=P.ddx*sp*k;P.vy=P.ddy*sp*k;
+  }else{
+    const m=P.slow>0?.6:1;P.slow=Math.max(0,P.slow-dt);
+    const target=sp*m;
+    if(l>.1) applyForce(P,ctl.dx/l,ctl.dy/l,P_.pacc*ice,P_.pbrake*ice,P_.plat*ice,dt);   // tuş = KUVVET (hız değil)
+    else{const v=Math.hypot(P.vx,P.vy);if(v>0){const nv=Math.max(0,v-P_.pfree*ice*dt);P.vx*=nv/v;P.vy*=nv/v;}}   // tuş yok: sürtünme
+    capSpeed(P,target,P_.pbrake,dt);
+  }
+  P.x+=P.vx*dt;P.y+=P.vy*dt;
+  P.x=clamp(P.x,P.r,W-P.r);P.y=clamp(P.y,P.r,H-P.r);
+  for(const t of layout.trees){const dx=P.x-t.x,dy=P.y-t.y,d=Math.hypot(dx,dy),m=t.R+P.r;if(d<m){const k=d||1;P.x=t.x+dx/k*m;P.y=t.y+dy/k*m;}}
+  for(const w of layout.walls){const o=pushOutRect(P.x,P.y,P.r,w);if(o){P.x=o.x;P.y=o.y;}}
+  {const real=Math.hypot(P.x-ox,P.y-oy)/dt,v=Math.hypot(P.vx,P.vy);if(P.dashT<=0&&v>0&&real<v*.5){P.vx*=real/v;P.vy*=real/v;}}   // engele sürtünce hız düşer
+  P.v=Math.hypot(P.vx,P.vy);if(P.v>.3)P.ang=Math.atan2(P.vy,P.vx);
+}
+
+/* ============================= TOPLAR ============================= */
+function updateBalls(dt){
+  const P=G.player,Hs=herdSpeed();
+  if(P_.mode===3){FF.t-=dt;if(!FF.ok||FF.t<=0){recomputeField();FF.t=.2;}}
+  computeGroups();
+  for(const b of G.balls){
+    if(b.dead) continue;
+    b.ox=b.x;b.oy=b.y; if(b.ghost>0)b.ghost-=dt; if(b.nudgeT>0)b.nudgeT-=dt; if(b.flowT>0)b.flowT-=dt;
+    const t=TIERS[b.t], ice=onIce(b.x,b.y)?.15:1;
+    b.hitCd=Math.max(0,b.hitCd-dt); if(b.cd>0)b.cd-=dt;
+    const want=herdWant(b,P);
+    // yetişme bonusu: grubun gerisinde kalan top, hız sınırını kısmen aşarak sürüye yetişir
+    let cap=Hs;
+    if(P_.mode===2){const g=GR[b.g]; if(g&&g.n>1){const behind=(g.cx-b.x)*g.hx+(g.cy-b.y)*g.hy; cap=behind>0?Hs*(1+P_.catch*clamp(behind/5,0,1)):Hs*(1-P_.ahead*clamp(-behind/4,0,1));}}
+    if(P_.mode===3){const g=GR[b.g]; if(g&&g.n>1){const behind=b.pd-g.pd; cap=behind>0?Hs*(1+P_.catch*clamp(behind/5,0,1)):Hs*(1-P_.ahead*clamp(-behind/4,0,1));}}   // rubber-band YOL uzaklığına göre
+    if(b.stun>0){b.stun-=dt;b.vx=b.vy=0;b.vc=0;}
+    else{
+      // KUVVET: istenen yöne sabit bir kuvvet. İleri ivme sürü hızıyla orantılı (toparlanma süresi sabit); yanal kuvvet SABİT → hız arttıkça dönemez
+      const aF=t.acc*(Hs/4), aL=t.acc*3*P_.turnMul*ice;
+      applyForce(b,Math.cos(want),Math.sin(want),aF,aF*1.5,aL,dt);
+      capSpeed(b,cap,Infinity,dt);
+      b.vc=Math.min(cap,b.vc+aF*dt);   // (yalnız takılma bekçisi için: beklenen hız)
+    }
+    b.v=Math.hypot(b.vx,b.vy);if(b.v>.2)b.ang=Math.atan2(b.vy,b.vx);
+    b.x+=b.vx*dt;b.y+=b.vy*dt;
+  }
+  // çarpışmalar (2 geçiş)
+  for(let it=0;it<2;it++){
+    for(const b of G.balls){
+      if(b.dead)continue; const r=TIERS[b.t].r;
+      // rastgele duvar blokları
+      for(const w of layout.walls){const o=pushOutRect(b.x,b.y,r,w);
+        if(o){const vn=-(b.vx*o.nx+b.vy*o.ny);b.x=o.x;b.y=o.y;if(vn>.5)onHit(b,vn,o.cx,o.cy,w);slideAlong(b,o.nx,o.ny);}}
+      // duvarlar
+      if(b.x<r){const vn=-b.vx;b.x=r;if(vn>.5)onHit(b,vn,0,b.y);slideAlong(b,1,0);}
+      if(b.x>W-r){const vn=b.vx;b.x=W-r;if(vn>.5)onHit(b,vn,W,b.y);slideAlong(b,-1,0);}
+      if(b.y<r){const vn=-b.vy;b.y=r;if(vn>.5)onHit(b,vn,b.x,0);slideAlong(b,0,1);}
+      if(b.y>H-r){const vn=b.vy;b.y=H-r;if(vn>.5)onHit(b,vn,b.x,H);slideAlong(b,0,-1);}
+      // ağaçlar
+      for(const tr of layout.trees){
+        const dx=b.x-tr.x,dy=b.y-tr.y,d=Math.hypot(dx,dy)||.001,m=tr.R+r;
+        if(d<m){const nx=dx/d,ny=dy/d,vn=-(b.vx*nx+b.vy*ny);
+          b.x=tr.x+nx*m;b.y=tr.y+ny*m;
+          if(vn>.5)onHit(b,vn,tr.x+(-nx)*tr.R,tr.y+(-ny)*tr.R,tr);slideAlong(b,nx,ny);}
+      }
+    }
+    // top–top ayrışma (birleşme yok)
+    const L=G.balls;
+    for(let i=0;i<L.length;i++){const a=L[i];if(a.dead)continue;
+      for(let j=i+1;j<L.length;j++){const c=L[j];if(c.dead)continue;
+        const dx=c.x-a.x,dy=c.y-a.y,m=TIERS[a.t].r+TIERS[c.t].r,d2=dx*dx+dy*dy;
+        if(d2<m*m&&!(P_.mode===3&&(a.ghost>0||c.ghost>0))){const d=Math.sqrt(d2)||.001,ov=(m-d)/2,nx=dx/d,ny=dy/d;
+          let wa=TIERS[c.t].r/(TIERS[a.t].r+TIERS[c.t].r), wc=1-wa;
+          if(P_.mode===3){   // öncelikli itme: hızlı/ağır top yavaş/hafif topu iter → duran top tıkaç olmaz
+            const pa=TIERS[a.t].r*(.35+a.v/Hs), pc=TIERS[c.t].r*(.35+c.v/Hs);wa=pc/(pa+pc);wc=1-wa;}
+          a.x-=nx*ov*2*wa;a.y-=ny*ov*2*wa;c.x+=nx*ov*2*wc;c.y+=ny*ov*2*wc;}
+      }}
+  }
+  // takılma bekçisi: komutlanan hıza göre çok az ilerleyen top → 'hayalet' olur ve yana kayar
+  G.stuckN=0;
+  for(const b of G.balls){
+    if(b.dead)continue;
+    b.accC+=b.vc*dt;b.accA+=Math.hypot(b.x-b.ox,b.y-b.oy);b.wt+=dt;
+    if(b.wt>=.5){
+      b.stuck=Math.hypot(b.x-P.x,b.y-P.y)>2.5&&b.stun<=0&&b.accC>.35*Hs*.5&&b.accA<.3*b.accC;
+      if(b.stuck&&P_.mode===3){b.ghost=.6;b.flowT=1.8;b.nudge=(Math.random()<.5?-1:1)*.5;b.nudgeT=.5;}   // sadece takılan top 1.8 sn akış alanını izleyip kurtulur
+      b.accC=b.accA=b.wt=0;
+    }
+    if(b.stuck)G.stuckN++;
+  }
+  G.balls=G.balls.filter(b=>!b.dead);
+  // oyuncu çarpması
+  if(cfg.bot==='player'&&P.inv<=0&&P.dashT<=0){
+    for(const b of G.balls){
+      const m=TIERS[b.t].r+P.r;
+      if(Math.hypot(b.x-P.x,b.y-P.y)<m){
+        G.hearts--;P.inv=1.5;
+        const dx=P.x-b.x,dy=P.y-b.y,l=Math.hypot(dx,dy)||1;
+        P.vx=dx/l*7;P.vy=dy/l*7;P.slow=.3;
+        addFloat(P.x,P.y-.5,'-1 ❤','#dc2626',true);
+        if(G.hearts<=0){G.over=true;}
+        break;
+      }
+    }
+  }
+}
+
+/* ============================= SPAWN ============================= */
+function threat(){return G.balls.reduce((s,b)=>s+TIERS[b.t].cost,0);}
+function updateSpawner(dt){
+  G.spawnCd-=dt;
+  const dens=(cfg.dens||1)*P_.dens;
+  const target=Math.min(40*dens,(6+.12*G.t+(cfg.ramp?G.score*.003:0))*dens);
+  if(!G.pending.length&&G.spawnCd<=0&&threat()<target&&G.balls.length<45*dens){
+    const P=G.player;let x,y,tries=0;
+    do{
+      if(cfg.big){
+        const a=rnd(0,6.283),d=rnd(14,18);
+        x=clamp(P.x+Math.cos(a)*d,.9,W-.9);y=clamp(P.y+Math.sin(a)*d,.9,H-.9);   // ekranın hemen dışı
+      }else{
+        const e=Math.floor(Math.random()*4);
+        if(e===0){x=.9;y=rnd(1.5,H-1.5);} if(e===1){x=W-.9;y=rnd(1.5,H-1.5);}
+        if(e===2){y=.9;x=rnd(1.5,W-1.5);} if(e===3){y=H-.9;x=rnd(1.5,W-1.5);}
+      }
+    }while(Math.hypot(x-P.x,y-P.y)<(cfg.big?12:5)&&++tries<30);
+    const t=G.t, r=Math.random();
+    const w2=Math.min(.6,t/120),w3=Math.min(.3,t/240);
+    const tier=r<w3?3:(r<w3+w2?2:1);
+    const n=Math.round((3+Math.floor(Math.random()*4))*(dens>1.4?1.6:1));
+    let join=0;
+    if(cfg.big&&P_.mode>=2&&P_.joinSpawn){   // yeni paket, ekran dışındaki en büyük sürünün yanında doğar ve ona katılır
+      let bk=null;
+      for(const k in GR){const g=GR[k];if(Math.hypot(g.cx-P.x,g.cy-P.y)<12)continue;if(bk===null||g.n>GR[bk].n)bk=k;}
+      if(bk!==null){const g=GR[bk],a=rnd(0,6.283),d=rnd(2.5,4.5);x=clamp(g.cx+Math.cos(a)*d,.9,W-.9);y=clamp(g.cy+Math.sin(a)*d,.9,H-.9);join=+bk;}
+    }
+    if(!cfg.big&&P_.mode>=2&&P_.joinSpawn){   // küçük arenada konum değişmez ama paket mevcut sürüye bağlanır (tasma onu sürüye çeker)
+      let bk=null;for(const k in GR){if(bk===null||GR[k].n>GR[bk].n)bk=k;}
+      if(bk!==null)join=+bk;
+    }
+    G.pending.push({x,y,tier,n,t:1.0,join});
+    G.spawnCd=2.2/Math.max(1,dens*.7);
+  }
+  for(const p of G.pending){p.t-=dt;if(p.t<=0){spawnPack(p.tier,p.n,p.x,p.y,false,p.join);p.done=true;}}
+  G.pending=G.pending.filter(p=>!p.done);
+}
+
+/* ============================= GÜNCELLE ============================= */
+function update(dt){
+  if(G.over){tickFx(dt);return;}
+  G.t+=dt;
+  if(cfg.ramp) G.score+=900*dt; else if(cfg.bot==='player') G.score+=1*dt;
+  G.comboT=Math.max(0,G.comboT-dt); if(G.comboT<=0)G.combo=0;
+  for(const t of layout.trees)t.flash=Math.max(0,(t.flash||0)-dt);
+  for(const w of layout.walls)w.flash=Math.max(0,(w.flash||0)-dt);
+  updatePlayer(dt);updateBalls(dt);updateSpawner(dt);tickFx(dt);
+}
+function tickFx(dt){
+  for(const p of G.parts){p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=.96;p.vy*=.96;p.t-=dt;}
+  G.parts=G.parts.filter(p=>p.t>0);
+  for(const f of G.floats){f.t-=dt;f.y-=.35*dt;}G.floats=G.floats.filter(f=>f.t>0);
+  for(const p of G.pulses)p.t-=dt;G.pulses=G.pulses.filter(p=>p.t>0);
+  G.flash=Math.max(0,G.flash-dt*1.5);
+}
+
+/* ============================= ÇİZİM ============================= */
+function px(v){return v*S;}
+// ekrana sabit katman: ekran dışı spawn okları + mini harita
+function drawOverlay(ox,oy){
+  const cw=cv.width,ch=cv.height;
+  for(const p of G.pending){
+    const sx=p.x*S-ox, sy=p.y*S-oy;
+    if(sx>20&&sx<cw-20&&sy>20&&sy<ch-20) continue;
+    const dx=sx-cw/2, dy=sy-ch/2, k=Math.min((cw/2-34)/(Math.abs(dx)||1),(ch/2-34)/(Math.abs(dy)||1));
+    const ax=cw/2+dx*k, ay=ch/2+dy*k, a=Math.atan2(dy,dx), bl=.5+.5*Math.sin(G.t*14);
+    ctx.save();ctx.translate(ax,ay);ctx.rotate(a);
+    ctx.fillStyle=`rgba(239,68,68,${.55+.4*bl})`;
+    ctx.beginPath();ctx.moveTo(22,0);ctx.lineTo(-10,-16);ctx.lineTo(-10,16);ctx.closePath();ctx.fill();
+    ctx.restore();
+    ctx.fillStyle='#fff';ctx.font='bold 16px system-ui';ctx.textAlign='center';ctx.fillText('!',ax-Math.cos(a)*18,ay-Math.sin(a)*18+5);
+  }
+  if(W>VW+1){
+    const mw=240,mh=mw*H/W,mx=cw-mw-16,my=16,ms=mw/W;
+    ctx.fillStyle='rgba(13,27,46,.78)';ctx.fillRect(mx-3,my-3,mw+6,mh+6);
+    ctx.fillStyle='#dcecf8';ctx.fillRect(mx,my,mw,mh);
+    ctx.fillStyle='rgba(125,211,252,.75)';for(const z of layout.ice)ctx.fillRect(mx+z.x*ms,my+z.y*ms,z.w*ms,z.h*ms);
+    ctx.fillStyle='#94a3b8';for(const w of layout.walls)ctx.fillRect(mx+w.x*ms,my+w.y*ms,Math.max(2,w.w*ms),Math.max(2,w.h*ms));
+    ctx.fillStyle='#3f9b63';for(const tr of layout.trees){ctx.beginPath();ctx.arc(mx+tr.x*ms,my+tr.y*ms,Math.max(1.6,tr.R*ms),0,7);ctx.fill();}
+    for(const b of G.balls){ctx.fillStyle=b.t>=5?'#6d5be6':(b.t>=3?'#3b82f6':'#64748b');ctx.beginPath();ctx.arc(mx+b.x*ms,my+b.y*ms,Math.max(1.8,TIERS[b.t].r*ms*1.3),0,7);ctx.fill();}
+    for(const p of G.pending){ctx.fillStyle='#ef4444';ctx.beginPath();ctx.arc(mx+p.x*ms,my+p.y*ms,4,0,7);ctx.fill();}
+    ctx.fillStyle='#ff7a45';ctx.beginPath();ctx.arc(mx+G.player.x*ms,my+G.player.y*ms,4,0,7);ctx.fill();
+    ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.strokeRect(mx+(camX-VW/2)*ms,my+(camY-VH/2)*ms,VW*ms,VH*ms);
+  }
+}
+function draw(){
+  const w=cv.width,h=cv.height;
+  const g=ctx.createLinearGradient(0,0,0,h);g.addColorStop(0,'#eaf5fd');g.addColorStop(1,'#cfe5f6');
+  ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
+  // kamera: oyuncuyu yumuşakça takip eder (hareket yönüne doğru hafif önden bakar)
+  {const P0=G.player;
+   const tx=W<=VW?W/2:clamp(P0.x+P0.vx*.25,VW/2,W-VW/2), ty=H<=VH?H/2:clamp(P0.y+P0.vy*.25,VH/2,H-VH/2);
+   camX+=(tx-camX)*Math.min(1,7*RDT);camY+=(ty-camY)*Math.min(1,7*RDT);}
+  const ox=(camX-VW/2)*S, oy=(camY-VH/2)*S;
+  // hafif kar noktaları (dünyaya sabit)
+  ctx.fillStyle='rgba(255,255,255,.6)';
+  for(let gx=Math.floor(ox/150)-1;gx<=Math.floor((ox+w)/150)+1;gx++)for(let gy=Math.floor(oy/150)-1;gy<=Math.floor((oy+h)/150)+1;gy++){
+    const h1=Math.sin(gx*127.1+gy*311.7)*43758.5453,h2=Math.sin(gx*269.5+gy*183.3)*43758.5453;
+    ctx.beginPath();ctx.arc(gx*150+(h1-Math.floor(h1))*150-ox,gy*150+(h2-Math.floor(h2))*150-oy,1.6+(gx+gy&3),0,7);ctx.fill();
+  }
+  ctx.save();ctx.translate(-ox,-oy);
+  // buz
+  for(const z of layout.ice){
+    if(px(z.x+z.w)<ox||px(z.x)>ox+cv.width||px(z.y+z.h)<oy||px(z.y)>oy+cv.height)continue;
+    ctx.save();ctx.beginPath();ctx.roundRect(px(z.x),px(z.y),px(z.w),px(z.h),16);ctx.clip();
+    ctx.fillStyle='rgba(120,210,255,.45)';ctx.fillRect(px(z.x),px(z.y),px(z.w),px(z.h));
+    ctx.strokeStyle='rgba(255,255,255,.55)';ctx.lineWidth=3;
+    for(let k=-10;k<30;k++){ctx.beginPath();ctx.moveTo(px(z.x)+k*34,px(z.y)+px(z.h));ctx.lineTo(px(z.x)+k*34+px(z.h),px(z.y));ctx.stroke();}
+    ctx.restore();
+    ctx.fillStyle='#2b7fb0';ctx.font='bold 15px system-ui';ctx.textAlign='center';
+    ctx.fillText('BUZ · yön değiştirilemez',px(z.x+z.w/2),px(z.y+z.h/2)+5);
+  }
+  // spawn uyarıları
+  for(const p of G.pending){
+    const a=.5+.5*Math.sin(G.t*14);ctx.fillStyle=`rgba(239,68,68,${.35+.5*a})`;
+    ctx.beginPath();ctx.arc(px(p.x),px(p.y),px(.75),0,7);ctx.fill();
+    ctx.fillStyle='#fff';ctx.font='bold 22px system-ui';ctx.textAlign='center';ctx.fillText('!',px(p.x),px(p.y)+8);
+  }
+  // ağaçlar
+  for(const t of layout.trees){
+    const x=px(t.x),y=px(t.y),R=px(t.R); if(x<ox-150||x>ox+cv.width+150||y<oy-150||y>oy+cv.height+150)continue;
+    ctx.fillStyle='rgba(30,60,90,.18)';ctx.beginPath();ctx.ellipse(x+6,y+R*.7,R*1.0,R*.45,0,0,7);ctx.fill();
+    ctx.fillStyle='#7c4a21';ctx.fillRect(x-R*.16,y+R*.35,R*.32,R*.55);
+    const gl=t.flash>0?'#86efac':'#2f7d4f';
+    for(let k=0;k<3;k++){ctx.fillStyle=k%2?gl:(t.flash>0?'#4ade80':'#256a41');
+      ctx.beginPath();ctx.moveTo(x,y-R*(1.15-k*.2));ctx.lineTo(x+R*(.75+k*.12),y+R*(.0+k*.22));ctx.lineTo(x-R*(.75+k*.12),y+R*(.0+k*.22));ctx.closePath();ctx.fill();}
+    ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(x,y-R*1.1,R*.14,0,7);ctx.fill();
+    ctx.strokeStyle='rgba(239,68,68,.35)';ctx.setLineDash([5,5]);ctx.lineWidth=2;ctx.beginPath();ctx.arc(x,y,R,0,7);ctx.stroke();ctx.setLineDash([]);
+  }
+  // rastgele duvar blokları
+  for(const w of layout.walls){const x=px(w.x),y=px(w.y),ww=px(w.w),hh=px(w.h); if(x+ww<ox-60||x>ox+cv.width+60||y+hh<oy-60||y>oy+cv.height+60)continue;
+    ctx.fillStyle='rgba(30,60,90,.22)';ctx.fillRect(x+6,y+9,ww,hh);
+    ctx.fillStyle=w.flash>0?'#fca5a5':'#7f98b3';ctx.fillRect(x,y,ww,hh);
+    ctx.fillStyle='#f3faff';ctx.fillRect(x,y,ww,Math.min(9,hh*.3));
+    ctx.strokeStyle='#4f6b88';ctx.lineWidth=3;ctx.strokeRect(x,y,ww,hh);}
+  // duvar çerçevesi
+  ctx.lineWidth=14;ctx.strokeStyle='#9fb9d1';ctx.strokeRect(0,0,W*S,H*S);
+  ctx.lineWidth=4;ctx.strokeStyle='#f5fbff';ctx.strokeRect(7,7,W*S-14,H*S-14);
+  // darbe halkaları
+  for(const p of G.pulses){const k=1-p.t/.5;ctx.strokeStyle=p.col;ctx.globalAlpha=Math.max(0,1-k);ctx.lineWidth=5;
+    ctx.beginPath();ctx.arc(px(p.x),px(p.y),px(p.r)+k*60,0,7);ctx.stroke();ctx.globalAlpha=1;}
+  // toplar
+  const Hs=herdSpeed();
+  for(const b of G.balls){
+    const t=TIERS[b.t],x=px(b.x),y=px(b.y),r=px(t.r); if(x<ox-200||x>ox+cv.width+200||y<oy-200||y>oy+cv.height+200)continue;
+    // hız kuyruğu
+    if(b.v>.2){ctx.strokeStyle='rgba(60,110,160,.28)';ctx.lineWidth=r*1.1;ctx.lineCap='round';
+      ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x-b.vx*S*.12,y-b.vy*S*.12);ctx.stroke();ctx.lineCap='butt';}
+    ctx.fillStyle='rgba(30,60,90,.2)';ctx.beginPath();ctx.ellipse(x+3,y+r*.8,r*.95,r*.4,0,0,7);ctx.fill();
+    const rg=ctx.createRadialGradient(x-r*.35,y-r*.4,r*.1,x,y,r);rg.addColorStop(0,'#fff');rg.addColorStop(1,t.col);
+    ctx.fillStyle=rg;ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fill();
+    ctx.strokeStyle='#7ea2c8';ctx.lineWidth=2;ctx.stroke();
+    // durum halkası
+    let ring=null;
+    if(b.stun>0)ring='#ef4444';
+    else if(b.v<Hs*.97)ring='#f59e0b';
+    if(ring){ctx.strokeStyle=ring;ctx.lineWidth=4;ctx.beginPath();ctx.arc(x,y,r+3,0,7);ctx.stroke();}
+    if(b.stuck){ctx.strokeStyle='#a855f7';ctx.lineWidth=4;ctx.setLineDash([4,4]);ctx.beginPath();ctx.arc(x,y,r+6,0,7);ctx.stroke();ctx.setLineDash([]);}
+    if(b.cd>0){
+      ctx.strokeStyle='#22d3ee';ctx.lineWidth=5;
+      ctx.beginPath();ctx.arc(x,y,r+8,-Math.PI/2,-Math.PI/2+Math.PI*2*(b.cd/(P_.cooldown||1)));ctx.stroke();
+    }
+    ctx.fillStyle='#37587d';ctx.font=`bold ${Math.max(12,r*.8)}px system-ui`;ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText('T'+b.t,x,y+1);ctx.textBaseline='alphabetic';
+  }
+  // akış alanı (yeni mod): engel hücreleri + yön okları
+  if(P_.links&&P_.mode===3&&FF.ok){
+    const x0=Math.max(0,Math.floor(ox/S)),x1=Math.min(FF.cols-1,Math.ceil((ox+cv.width)/S)),y0=Math.max(0,Math.floor(oy/S)),y1=Math.min(FF.rows-1,Math.ceil((oy+cv.height)/S));
+    for(let j=y0;j<=y1;j++)for(let i=x0;i<=x1;i++){
+      const c=j*FF.cols+i,cx=(i+.5)*S,cy=(j+.5)*S;
+      if(FF.blocked[c]){ctx.fillStyle='rgba(239,68,68,.13)';ctx.fillRect(i*S,j*S,S,S);continue;}
+      if(!FF.dx[c]&&!FF.dy[c])continue;
+      ctx.strokeStyle='rgba(30,100,160,.5)';ctx.lineWidth=2;ctx.beginPath();
+      ctx.moveTo(cx-FF.dx[c]*S*.28,cy-FF.dy[c]*S*.28);ctx.lineTo(cx+FF.dx[c]*S*.28,cy+FF.dy[c]*S*.28);ctx.stroke();
+      ctx.fillStyle='rgba(30,100,160,.6)';ctx.beginPath();ctx.arc(cx+FF.dx[c]*S*.28,cy+FF.dy[c]*S*.28,3,0,7);ctx.fill();
+    }
+  }
+  // sürü bağları (grup merkezi + tasma çizgileri)
+  if(P_.links&&P_.mode===2){
+    for(const k in GR){const g=GR[k];if(g.n<2)continue;const col=`hsl(${(k*67)%360},75%,42%)`;
+      ctx.strokeStyle=col;ctx.fillStyle=col;ctx.lineWidth=2;ctx.globalAlpha=.55;
+      for(const b of G.balls){if(String(b.g)!==k)continue;ctx.beginPath();ctx.moveTo(px(b.x),px(b.y));ctx.lineTo(px(g.cx),px(g.cy));ctx.stroke();}
+      ctx.globalAlpha=1;ctx.beginPath();ctx.arc(px(g.cx),px(g.cy),9,0,7);ctx.fill();
+      ctx.strokeStyle=col;ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(px(g.cx),px(g.cy));ctx.lineTo(px(g.cx+g.hx*1.6),px(g.cy+g.hy*1.6));ctx.stroke();}
+  }
+  // oyuncu
+  const P=G.player,x=px(P.x),y=px(P.y),r=px(P.r);
+  if(P.dashT>0){ctx.strokeStyle='rgba(255,140,60,.5)';ctx.lineWidth=r*1.4;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x-P.vx*S*.09,y-P.vy*S*.09);ctx.stroke();ctx.lineCap='butt';}
+  ctx.fillStyle='rgba(30,60,90,.25)';ctx.beginPath();ctx.ellipse(x+3,y+r*.8,r,r*.4,0,0,7);ctx.fill();
+  ctx.globalAlpha=(P.inv>0&&Math.floor(G.t*12)%2)?.4:1;
+  ctx.fillStyle='#ff7a45';ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fill();
+  ctx.strokeStyle='#c2410c';ctx.lineWidth=3;ctx.stroke();
+  ctx.fillStyle='#dc2626';ctx.fillRect(x-r,y+r*.25,r*2,r*.35);
+  ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(x+P.fx*r*.35-4,y-r*.2+P.fy*r*.2,3.6,0,7);ctx.arc(x+P.fx*r*.35+5,y-r*.2+P.fy*r*.2,3.6,0,7);ctx.fill();
+  ctx.globalAlpha=1;
+  ctx.fillStyle='#7c2d12';ctx.font='bold 13px system-ui';ctx.textAlign='center';
+  ctx.fillText(cfg.bot==='player'?'SEN':'demo oyuncu',x,y-r-8);
+  // parçacıklar
+  for(const p of G.parts){ctx.globalAlpha=Math.min(1,p.t*2);ctx.fillStyle=p.col;ctx.beginPath();ctx.arc(px(p.x),px(p.y),4,0,7);ctx.fill();}
+  ctx.globalAlpha=1;
+  // yüzen yazılar
+  ctx.textAlign='center';
+  for(const f of G.floats){ctx.globalAlpha=Math.min(1,f.t*1.5);ctx.font=`bold ${f.big?26:15}px system-ui`;
+    ctx.lineWidth=4;ctx.strokeStyle='rgba(255,255,255,.9)';ctx.strokeText(f.text,px(f.x),px(f.y));
+    ctx.fillStyle=f.col;ctx.fillText(f.text,px(f.x),px(f.y));}
+  ctx.globalAlpha=1;
+  ctx.restore();drawOverlay(ox,oy);
+  if(G.flash>0){ctx.fillStyle=`rgba(255,255,255,${G.flash})`;ctx.fillRect(0,0,w,h);}
+  if(G.over){ctx.fillStyle='rgba(8,20,36,.65)';ctx.fillRect(0,0,w,h);ctx.fillStyle='#fff';ctx.textAlign='center';
+    ctx.font='bold 54px system-ui';ctx.fillText('Kartopu seni yakaladı!',w/2,h/2-10);
+    ctx.font='24px system-ui';ctx.fillText(`Skor ${Math.floor(G.score)} · R ile yeniden başla`,w/2,h/2+34);}
+}
+
+/* ============================= ARAYÜZ ============================= */
+const $=id=>document.getElementById(id);
+function buildUI(){
+  $('steps').innerHTML=STEPS.map((s,i)=>`<button class="step" data-i="${i}">${s.title}</button>`).join('');
+  $('steps').onclick=e=>{const b=e.target.closest('.step');if(b)setStep(+b.dataset.i);};
+  $('tierLegend').innerHTML=TIERS.slice(1).map((t,i)=>`<div><span class="dot" style="background:${t.col}"></span>T${i+1} ${t.n} · r${t.r}</div>`).join('');
+  $('tabSim').onclick=()=>tab(true);$('tabPlan').onclick=()=>tab(false);
+  $('bPause').onclick=()=>{P_.paused=!P_.paused;$('bPause').textContent=P_.paused?'▶ Devam':'⏸ Duraklat';};
+  $('bReset').onclick=()=>resetWorld();
+  $('bShuffle').onclick=()=>resetWorld();
+  $('rWall').oninput=e=>{P_.wallN=+e.target.value;$('vWall').textContent=e.target.value;resetWorld();};
+  $('rAgl').oninput=e=>{P_.agl=e.target.value/100;$('vAgl').textContent=(e.target.value/100).toFixed(2);};
+  $('rCoh').oninput=e=>{P_.coh=e.target.value/10;$('vCoh').textContent=(e.target.value/10).toFixed(1);};
+  const fixCaps=()=>{P_.hcap=Math.max(P_.hcap,P_.pcap+2);$('rCap').value=P_.hcap;$('vCap').textContent=P_.hcap;};   // sürü cap'i HER ZAMAN oyuncununkinden yüksek
+  $('rCap').oninput=e=>{P_.hcap=+e.target.value;fixCaps();};
+  $('rPturn').oninput=e=>{P_.plat=+e.target.value;$('vPturn').textContent=e.target.value;};
+  $('rPacc').oninput=e=>{P_.pacc=+e.target.value;$('vPacc').textContent=e.target.value;};
+  $('rPcap').oninput=e=>{P_.pcap=+e.target.value;$('vPcap').textContent=e.target.value;fixCaps();};
+  $('rPr').oninput=e=>{P_.pr=e.target.value/100;$('vPr').textContent=(e.target.value/100).toFixed(2)+'×';};
+  $('rDens').oninput=e=>{P_.dens=e.target.value/10;$('vDens').textContent=(e.target.value/10).toFixed(1)+'×';};
+  $('rCatch').oninput=e=>{P_.catch=e.target.value/100;$('vCatch').textContent=e.target.value+'%';};
+  $('rAhead').oninput=e=>{P_.ahead=e.target.value/100;$('vAhead').textContent=e.target.value+'%';};
+  $('modeSeg').onclick=e=>{const b=e.target.closest('button');if(!b)return;P_.mode=+b.dataset.m;[...$('modeSeg').children].forEach(x=>x.classList.toggle('on',x===b));};
+  $('bLinks').onclick=()=>{P_.links=!P_.links;syncLinks();};
+  $('bAvoid').onclick=()=>{P_.avoid=!P_.avoid;$('bAvoid').classList.toggle('on',P_.avoid);$('bAvoid').textContent='Engelleri dolanma: '+(P_.avoid?'AÇIK (hep dolanırlar)':'KAPALI (ataletle çarparlar)');};
+  $('speedSeg').onclick=e=>{const b=e.target.closest('button');if(!b)return;P_.ts=+b.dataset.ts;[...$('speedSeg').children].forEach(x=>x.classList.toggle('on',x===b));};
+  $('rThr').oninput=e=>{P_.thr=e.target.value/100;$('vThr').textContent=e.target.value+'%';};
+  $('rTurn').oninput=e=>{P_.turnMul=e.target.value/100;$('vTurn').textContent=(e.target.value/100).toFixed(2)+'×';};
+  $('rCd').oninput=e=>{P_.cooldown=e.target.value/10;$('vCd').textContent=(e.target.value/10).toFixed(1);};
+  $('bCd').onclick=()=>{P_.cdOn=!P_.cdOn;$('bCd').classList.toggle('on',P_.cdOn);$('bCd').textContent='Cooldown: '+(P_.cdOn?'AÇIK':'KAPALI');};
+}
+function syncLinks(){const b=$('bLinks');if(b){b.classList.toggle('on',P_.links);b.textContent='Sürü bağlarını / akış alanını göster: '+(P_.links?'AÇIK':'KAPALI');}}
+function tab(sim){$('paneSim').classList.toggle('hide',!sim);$('panePlan').classList.toggle('hide',sim);$('tabSim').classList.toggle('on',sim);$('tabPlan').classList.toggle('on',!sim);}
+function setStep(i){
+  stepIdx=i;cfg=STEPS[i];layout=JSON.parse(JSON.stringify(LAYOUTS[cfg.layout]));P_.links=!!cfg.links;syncLinks();
+  [...$('steps').children].forEach((b,k)=>b.classList.toggle('on',k===i));
+  $('caption').innerHTML=cfg.caption;
+  $('doc').innerHTML='<ul>'+cfg.doc.map(x=>`<li>${x}</li>`).join('')+'</ul>';
+  $('playHint').style.display=cfg.bot==='player'?'':'none';
+  $('chipHearts').classList.toggle('hide',cfg.bot!=='player');
+  resetWorld();
+}
+function updateHUD(){
+  const Hs=herdSpeed();
+  $('sScore').textContent=Math.floor(G.score);
+  $('sCombo').textContent='×'+(1+.25*G.combo).toFixed(2);
+  $('chipCombo').classList.toggle('hot',G.combo>0);
+  $('sHerd').textContent=Hs.toFixed(1)+' b/sn';
+  $('barHerd').style.width=clamp((Hs-4)/(P_.hcap-4)*100,0,100)+'%';
+  $('sThr').textContent=(P_.thr*Hs).toFixed(1)+' b/sn';
+  $('sTurn').textContent=Math.round(turnFactor(Hs)*100)+'%';
+  $('sSpread').textContent=spreadVal().toFixed(2)+' b';
+  $('sStuck').textContent=G.stuckN||0;
+  $('sPl').textContent=(G.player.v||0).toFixed(1)+' / '+playerSpeed().toFixed(1)+(playerSpeed()>=P_.pcap-.01?' (cap)':'');
+  $('sBalls').textContent=G.balls.length;
+  $('sMerges').textContent=G.merges;
+  $('sHearts').textContent='❤'.repeat(Math.max(0,G.hearts))+'🖤'.repeat(Math.max(0,3-G.hearts));
+}
+
+/* ============================= DÖNGÜ ============================= */
+const FIX=1/120;let last=performance.now(),acc=0;
+function frame(now){
+  const rd=Math.min(.05,(now-last)/1000);last=now;RDT=rd;
+  if(!P_.paused){acc+=rd*P_.ts;while(acc>=FIX){update(FIX);acc-=FIX;}}
+  draw();updateHUD();requestAnimationFrame(frame);
+}
+buildUI();setStep(1);
+requestAnimationFrame(frame);
+// test/ölçüm için (ekranı çizmeden hızlı ilerletme)
+window.SIM={simulate(sec){const n=Math.round(sec/FIX);for(let i=0;i<n;i++)update(FIX);return {merges:G.merges,score:Math.floor(G.score),balls:G.balls.length,t:+G.t.toFixed(1)};},
+            setStep,get G(){return G;},P_};
+</script>
+</body>
+</html>

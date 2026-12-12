@@ -1,6 +1,6 @@
 # Kartopu Kaos ❄️ (Kartopu Jam)
 
-Kartopları seni kovalıyor — kaç, ama onları **birbirine çarptır**! Aynı boydaki kartopları çarpışınca ya da ezilince birleşip büyür. Hedef: en büyük kartopu ("Çığ") yapmak ve hayatta kalmak.
+Kartopu sürüsü seni kovalıyor — ani manevrayla sürüyü duvara/engele tam hızda çarptır! Aynı boydaki toplar ezilip birleşir (birleşen topun kısa bir cooldown'u olur, zincirleme olmaz). Skor arttıkça hem sürü hem sen hızlanırsın. Hedef: en büyük kartopu ("Çığ") yapmak ve hayatta kalmak.
 
 - Tasarım + 2 günlük takvim: **[docs/PLAN.md](docs/PLAN.md)** ← önce bunu oku
 - Motor: **Unity 6000.3.10f1** (3D, Built-in RP) — *sürümü yükseltmeyin*
