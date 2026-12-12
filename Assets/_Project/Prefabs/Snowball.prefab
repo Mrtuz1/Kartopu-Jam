@@ -126,11 +126,12 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 3a80821d5e7d8ec47a543bea0c514563, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Momentum
-  mass: 1
   target: {fileID: 0}
-  momentum: {x: 0, y: 0, z: 0}
+  thrust: 1
+  maxSpeed: 8
+  massGrowth: 1.15
+  maxMass: 3
   rb: {fileID: 0}
-  thrust: 2
 --- !u!54 &2698654114601759504
 Rigidbody:
   m_ObjectHideFlags: 0

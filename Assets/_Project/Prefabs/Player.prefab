@@ -155,3 +155,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 1ad9274e900566241b75c984db61b9bb, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Controls
+  acceleration: 50
+  maxSpeed: 6
+  brakeMultiplier: 1.5
+  idleBrake: 25
+  deadzone: 0.15
+  actions: {fileID: -944628639613478452, guid: b9a32173dcdffa24da17f7894c17997d, type: 3}
