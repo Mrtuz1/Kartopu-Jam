@@ -5,7 +5,7 @@ using UnityEngine;
 // Her türden birkaç tane baştan yaratılır; alınan ya da süresi dolan tekrar kullanılır.
 public class PickupSpawner : MonoBehaviour
 {
-    [SerializeField] private Renderer floor;          // zemin: doğma alanı ve yüksekliği
+    [SerializeField] private Collider floor;          // zemin: doğma alanı ve yüksekliği
     [SerializeField] private Pickup[] prefabs;
     [SerializeField] private int copiesPerKind = 3;   // her türden aynı anda en fazla
     [SerializeField] private float interval = 2f;     // iki çıkış arası (sn)
@@ -156,6 +156,8 @@ public class PickupSpawner : MonoBehaviour
     // Geçici arayüz (asıl UI gelince silinebilir): yerdeki kutuların adları ve alınan etkinin yazısı
     void OnGUI()
     {
+        if (GameMenu.IsOpen) return; // yazılar menünün üstüne binmesin
+
         var style = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
 
         DrawLabels(pool, style);

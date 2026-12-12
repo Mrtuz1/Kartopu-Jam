@@ -30,9 +30,17 @@ public class Momentum : MonoBehaviour
     [Tooltip("Sürü merkezine yana doğru çekim (hedefe gidişi bozmaz).")]
     public float cohesion = 0.5f;
 
+    [Header("Duvara / engele çarpma")]
+    [Tooltip("Yüzeye dik en az bu hızla çarpan top durur (sıyırıp geçen durmaz).")]
+    public float wallStopSpeed = 3f;
+    [Tooltip("Çarpan top bu kadar saniye durur; arkadan gelen bu sırada çarparsa birleşirler.")]
+    public float wallStopTime = 0.6f;
+
     [Header("Birleşme")]
-    [Tooltip("Toplar birbirine en az bu hızla çarparsa birleşir. Sürüde yan yana değmek birleştirmez.")]
+    [Tooltip("Duran topa en az bu hız farkıyla çarpan top onunla birleşir.")]
     public float minMergeSpeed = 4f;
+    [Tooltip("Birleşen top bu kadar saniye yeniden birleşemez (0 = kapalı).")]
+    public float mergeCooldown = 1f;
     [Tooltip("Birleşen top en fazla bu kadar küçük toptan oluşur (8 = 4. seviye).")]
     public int maxMergeSize = 8;
     public float massGrowth = 1.15f;  // birleşince kütle = büyük olanın kütlesi × bu (toplanmaz)
@@ -52,6 +60,7 @@ public class Momentum : MonoBehaviour
     private float stunTimer;
     private float boost = 1f;
     private float boostTimer;
+    private float mergeTimer; // birleşme cooldown'ı
 
     void Awake()
     {
@@ -82,6 +91,7 @@ public class Momentum : MonoBehaviour
         target = newTarget;
         stunTimer = 0f;
         boostTimer = 0f;
+        mergeTimer = 0f;
     }
 
     // Anti etkiler: süreli hız ve ivme çarpanı
@@ -120,6 +130,7 @@ public class Momentum : MonoBehaviour
 
     void FixedUpdate()
     {
+        mergeTimer -= Time.fixedDeltaTime;
         if (stunTimer > 0f)
         {
             stunTimer -= Time.fixedDeltaTime;
@@ -198,19 +209,38 @@ public class Momentum : MonoBehaviour
         // Büyüyen top zemine gömülmesin: yarıçap farkı kadar yukarı kaldır
         rb.position += Vector3.up * (extentsBefore * (newScale / oldScale - 1f));
 
+        stunTimer = Mathf.Max(stunTimer, other.stunTimer); // hangisi kalırsa kalsın, duruş süresi aynı
+        mergeTimer = mergeCooldown;
+        SnowFX.Burst(rb.position, 16);
+
         other.Despawn(); // Destroy yerine havuza
     }
 
+    // Kural: duvar/engel topu durdurur, arkadan hızlı gelen duran topa çarpınca birleşirler.
+    // Yolda giden iki topun çarpışması birleştirmez.
     void OnCollisionEnter(Collision collision)
     {
-        if (collision.gameObject.CompareTag("Snowball"))
+        if (collision.gameObject.CompareTag("Block"))
         {
-            var other = collision.gameObject.GetComponent<Momentum>();
-            // İki taraf da çağırmasın diye sadece birinde çalıştır
-            if (other != null && GetEntityId() < other.GetEntityId()
-                && collision.relativeVelocity.magnitude >= minMergeSpeed // yavaş temas yapıştırmaz
-                && Size + other.Size <= maxMergeSize + 0.01f)            // boyut sınırı
-                Absorb(other);
+            // Yüzeye dik hız: sıyırıp geçen top durmaz
+            float impact = Mathf.Abs(Vector3.Dot(collision.relativeVelocity, collision.GetContact(0).normal));
+            if (impact >= wallStopSpeed)
+            {
+                Stun(wallStopTime);
+                SnowFX.Burst(collision.GetContact(0).point, 7); // duran top belli olsun
+            }
+            return;
         }
+
+        if (!collision.gameObject.CompareTag("Snowball")) return;
+
+        var other = collision.gameObject.GetComponent<Momentum>();
+        // İki taraf da çağırmasın diye sadece birinde çalıştır
+        if (other != null && GetEntityId() < other.GetEntityId()
+            && (IsStunned || other.IsStunned)                        // biri duruyor (duvar ya da Freeze)
+            && collision.relativeVelocity.magnitude >= minMergeSpeed // diğeri ona hızlı çarpıyor
+            && mergeTimer <= 0f && other.mergeTimer <= 0f
+            && Size + other.Size <= maxMergeSize + 0.01f)            // boyut sınırı
+            Absorb(other);
     }
 }

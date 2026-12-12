@@ -19,6 +19,9 @@ public class Controls : MonoBehaviour
     public float dashSpeedMultiplier = 2.2f;
     public float dashCooldown = 1.2f;
 
+    [Header("Havaya fırlama")]
+    public float gravityScale = 2.5f; // yerçekimi çarpanı: sıçrama süzülmesin, hızlı ve tok olsun
+
     public bool IsDashing => dashTimer > 0f;
 
     // Kartopu çarpınca (SnowballDamage) hız bu oranla düşer: 1 = tam hız, 0 = duruyor
@@ -50,11 +53,12 @@ public class Controls : MonoBehaviour
     private float cooldownTimer;
     private Vector3 dashDirection;
     private float knockbackTimer;
+    private float trailTimer;
 
     // Geri itme: kısa süre tuşlar ve hız sınırı devre dışı
     public void Knockback(Vector3 velocity, float duration)
     {
-        rb.linearVelocity = new Vector3(velocity.x, rb.linearVelocity.y, velocity.z);
+        rb.linearVelocity = new Vector3(velocity.x, Mathf.Max(velocity.y, rb.linearVelocity.y), velocity.z);
         knockbackTimer = duration;
         dashTimer = 0f;
     }
@@ -83,6 +87,21 @@ public class Controls : MonoBehaviour
 
     void Update()
     {
+        // Dash izi: ayakların arkasından kar saçılır
+        trailTimer -= Time.deltaTime;
+        if (IsDashing && trailTimer <= 0f)
+        {
+            trailTimer = 0.025f;
+            SnowFX.Burst(transform.position + Vector3.down * 0.6f - dashDirection * 0.4f, 2);
+        }
+
+        if (GameMenu.BlocksInput)
+        {
+            input = Vector3.zero;
+            dashQueued = false;
+            return;
+        }
+
         Vector2 axis = move != null ? move.ReadValue<Vector2>() : Vector2.zero;
 
         Vector3 raw = new Vector3(axis.x, 0f, axis.y);
@@ -99,6 +118,7 @@ public class Controls : MonoBehaviour
         // X/Z dönüşünü kodla kilitliyoruz (sadece Y etrafında dönebilir).
         rb.angularVelocity = Vector3.zero;
         rb.rotation = Quaternion.Euler(0f, rb.rotation.eulerAngles.y, 0f);
+        rb.AddForce(Physics.gravity * (gravityScale - 1f), ForceMode.Acceleration);
 
         float dt = Time.fixedDeltaTime;
         float speed = HerdDirector.Instance.PlayerSpeed * SpeedMultiplier; // hız sınırı HerdDirector'da ayarlanır
@@ -123,6 +143,7 @@ public class Controls : MonoBehaviour
                 dashDirection = dir; // yön anında değişir, atalet yok
                 dashTimer = dashDuration;
                 cooldownTimer = dashCooldown;
+                SnowFX.Burst(transform.position + Vector3.down * 0.5f, 12);
             }
         }
 

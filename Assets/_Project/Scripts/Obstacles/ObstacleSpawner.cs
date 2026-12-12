@@ -7,7 +7,7 @@ using UnityEngine;
 public class ObstacleSpawner : MonoBehaviour
 {
     [Header("Harita")]
-    [SerializeField] private Renderer floor;              // zemin; boyutu ve yüksekliği buradan okunur
+    [SerializeField] private Collider floor;              // zemin; boyutu ve yüksekliği buradan okunur
 
     [Header("Engeller")]
     [SerializeField] private GameObject[] obstaclePrefabs;
@@ -118,6 +118,12 @@ public class ObstacleSpawner : MonoBehaviour
         wall.transform.SetParent(transform);
         wall.transform.position = position;
         wall.transform.localScale = size;
+
+        // Görünmeyen kısım yukarı uzar: havaya fırlayan oyuncu haritadan çıkamasın
+        var box = wall.GetComponent<BoxCollider>();
+        box.size = new Vector3(1f, 3f, 1f);
+        box.center = new Vector3(0f, 1f, 0f);
+
         if (borderMaterial != null) wall.GetComponent<Renderer>().sharedMaterial = borderMaterial;
     }
 }

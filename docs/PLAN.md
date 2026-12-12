@@ -55,7 +55,7 @@ RECOVERING: sıfırdan ivmeİleri ile ivmelenir → hız sürüHızı'na ulaşı
 - **Sürü bağlılığı (boids):** komşuların ortalama yönüne hizalanma + komşu merkezine yaklaşma (~4 birim yarıçap) + topların birbirine girmemesi için hafif ayrılma. Duran toplar hızla toparlandığı ve bağlılık kuvveti sürüye geri çektiği için sürü kısa sürede yeniden toplanır.
 
 ### 3.3 Birleşme kuralı (çekirdek)
-> **Koddaki güncel kural (jam kararı):** iki top birbirine en az 4 b/sn hızla çarparsa **ve** toplam büyüklük 8 topu geçmiyorsa birleşir; duvar şartı yok (`Momentum`: `minMergeSpeed`, `maxMergeSize`). **Kreşendo:** 60 sn’de bir, 15 sn boyunca top hedefi birden yükselir (+20, +40, +60…, en fazla 150; `Spawner`). Aşağısı ilk tasarım.
+> **Koddaki güncel kural (jam kararı):** duvara/engele yüzeye dik en az 3 b/sn ile çarpan top 0,6 sn durur; bu sırada ona en az 4 b/sn hız farkıyla çarpan top onunla birleşir (toplam en fazla 8 top). Birleşen top 1 sn yeniden birleşemez. Yolda giden iki topun çarpışması birleştirmez (`Momentum`: `wallStopSpeed`, `wallStopTime`, `minMergeSpeed`, `mergeCooldown`, `maxMergeSize`). Freeze ile donan toplar da "duran" sayılır. **Kreşendo:** 60 sn’de bir, 15 sn boyunca top hedefi birden yükselir (+20, +40, +60…, en fazla 150; `Spawner`). Aşağısı ilk tasarım.
 Bir top **sert yüzeye** (arena duvarı / ağaç / kaya vb.) çarptığında:
 1. Çarpma hızı (yüzey normali yönündeki hız) **≥ birleşmeEşiği** olmalı.
 2. Çarpan topla **temasta olan** (birbirine değen) **aynı kademeli** ve **cooldown'da olmayan** toplar aranır.
@@ -175,6 +175,9 @@ Yorum: her top **kendisi doğrudan oyuncuyu hedefliyor** (merkez hedef değil), 
 
 ## 4. Engeller (oyunu eğlenceli yapan kısım)
 
+> **Koddaki güncel engeller (jam):** `Art/Models/beykent1.blend` modellerinin sadeleştirilmiş kopyaları (kardan adam, yılbaşı ağacı, kütük, iglo, 3 çalı), `Art/Models/Optimized/` altında; prefab'lar `Prefabs/Obstacles/`, zemin `Prefabs/Floor`. Oyun `.blend` dosyalarına bağlı değil (Blender gerekmez; model değişirse kopyalar yeniden çıkarılmalı). Clay görünümü `Art/Shaders/Clay.shader` (Linear renk uzayı). Aşağısı ilk tasarım.
+> **Güncel kamera:** eğik (~52°) takip, oyuncuyu geriden izler, dash'te görüş açısı açılır, toplar uzaklaşınca geri çekilir, ekran dışındaki birleşmiş toplar kenarda nokta olarak görünür (`Scripts/Camera/CamFollow.cs`).
+
 **Sert yüzey = arena duvarı + engeller.** Hepsi aynı kuralı paylaşır: çarpan top durur ve yeniden ivmelenir; hız eşiğini geçerse ezme/birleşme denenir. Oyuncu engellerle **toplara sürü hizası ve çarpma hızı** kazandırır.
 
 | Engel | Davranış | Neden eğlenceli |
@@ -243,6 +246,8 @@ Yorum: her top **kendisi doğrudan oyuncuyu hedefliyor** (merkez hedef değil), 
 - [ ] Sıcak kakao (can) vb. güçlendiriciler
 
 **WON'T:** çok oyunculu, seviye sistemi, hikâye, ayar menüleri.
+
+> **Menü (jam kararı, ayar menüsü eklendi):** ana menü, duraklat, ayarlar (ses, kamera uzaklığı, tam ekran), yapımcılar ve oyun sonu ekranı `Prefabs/UI/GameMenu` prefab'ında; mantığı `Scripts/UI/GameMenu.cs`. Gamepad: analog / D-pad gezinir, A seçer, B geri, Start duraklatır (klavye: oklar, Enter, Esc).
 
 **Kesme sırası (geride kalırsak):** 2. arena → güçlendiriciler → bumper/hendek → buz plakası → kombo. **Asla kesilmeyecek:** sürü + sert yüzeyde ezilme + cooldown (oyunun kimliği).
 

@@ -1,44 +1,95 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
 
-// Tepeden bakan takip kamerası.
+// Eğik açılı takip kamerası.
+//  - Oyuncuyu biraz arkadan izler; dash atınca daha çok geride kalır ve görüş açısı açılır.
+//  - Toplar uzaklaştıkça yumuşakça geri çekilir, yakındayken detaylar görünsün diye yaklaşır.
+//  - Ekran dışında kalan birleşmiş toplar kenarda işaretlenir.
 // C (gamepad: Y/Üçgen) ile yakınlık seviyeleri arasında geçer.
+[RequireComponent(typeof(Camera))]
 public class CamFollow : MonoBehaviour
 {
     [SerializeField] private InputActionAsset actions; // PlayerControls.inputactions
 
     [Header("Görünüm")]
-    [Tooltip("90 = tam tepeden. 60-75 arası hafif eğik, engellerin yüksekliği daha iyi görünür.")]
-    [Range(45f, 90f)] [SerializeField] private float pitch = 90f;
+    [Tooltip("90 = tam tepeden. Küçüldükçe daha yandan bakar.")]
+    [Range(35f, 90f)] [SerializeField] private float pitch = 52f;
     [Tooltip("Oyuncuya uzaklık seviyeleri. C tuşu sıradakine geçer.")]
-    [SerializeField] private float[] distances = { 25f, 35f, 18f };
-    [Tooltip("Takip yumuşaklığı (saniye). 0 = anında.")]
-    [SerializeField] private float smoothTime = 0.08f;
+    [SerializeField] private float[] distances = { 24f, 31f, 19f };
+    [Tooltip("Oyuncu ekranın ortasının biraz üstünde dursun: alttan gelenler de görünsün.")]
+    [SerializeField] private float screenOffset = 1.5f;
 
-    private GameObject player; // Spawner SetPlayer ile verir
+    [Header("Takip")]
+    [SerializeField] private float followTime = 0.22f;  // ne kadar büyükse o kadar geriden gelir
+    [SerializeField] private float dashFollowTime = 0.42f;
+    [SerializeField] private float maxLag = 6f;         // oyuncu ekrandan kaçmasın
+    [SerializeField] private float dashFovKick = 7f;
+
+    [Header("Otomatik geri çekilme")]
+    [SerializeField] private float maxExtraDistance = 9f;
+    [Tooltip("En yakın topların ortalama uzaklığı bu aralıkta büyürken kamera geri çekilir.")]
+    [SerializeField] private Vector2 spreadRange = new Vector2(9f, 22f);
+    [SerializeField] private int spreadBalls = 12;
+
+    // Seçili uzaklık seviyesi (ayarlar menüsü de kullanır)
+    public int ZoomIndex
+    {
+        get { return index; }
+        set
+        {
+            index = distances.Length > 0 ? value % distances.Length : 0;
+            snapped = false; // oyun durmuşken de hemen görünsün
+        }
+    }
+    public float Distance => distances.Length > 0 ? distances[index] : 0f;
+
+    private static readonly int PlayerViewId = Shader.PropertyToID("_KartopuPlayer");
+
+    private Camera cam;
+    private Transform player; // Spawner SetPlayer ile verir
+    private Controls controls;
     private InputAction cycleCamera;
     private int index;
-    private Vector3 velocity;
     private bool snapped;
+    private float groundHeight;
+    private float baseFov;
+    private float fovKick;
+    private float lagTime;
+    private float extra;
+    private float extraVelocity;
+    private Vector3 focus;
+    private Vector3 focusVelocity;
+    private float[] nearest = new float[0];
+    private Texture2D marker;
 
     void Awake()
     {
+        cam = GetComponent<Camera>();
+        baseFov = cam.fieldOfView;
+        lagTime = followTime;
         if (actions != null) cycleCamera = actions.FindAction("Player/CycleCamera", true);
     }
 
     void OnEnable() { cycleCamera?.Enable(); }
-    void OnDisable() { cycleCamera?.Disable(); }
+
+    void OnDisable()
+    {
+        cycleCamera?.Disable();
+        Shader.SetGlobalVector(PlayerViewId, Vector4.zero);
+    }
 
     // Spawner oyuncuyu doğurunca kameraya hedefi buradan verir
     public void SetPlayer(GameObject newPlayer)
     {
-        player = newPlayer;
+        if (player != newPlayer.transform) groundHeight = newPlayer.transform.position.y; // ışınlanma havada olabilir
+        player = newPlayer.transform;
+        controls = newPlayer.GetComponent<Controls>();
         snapped = false;
     }
 
     void Update()
     {
-        if (cycleCamera != null && cycleCamera.WasPressedThisFrame() && distances.Length > 0)
+        if (cycleCamera != null && cycleCamera.WasPressedThisFrame() && !GameMenu.BlocksInput && distances.Length > 0)
             index = (index + 1) % distances.Length;
     }
 
@@ -48,18 +99,99 @@ public class CamFollow : MonoBehaviour
         if (player == null || distances.Length == 0) return;
 
         Quaternion rot = Quaternion.Euler(pitch, 0f, 0f);
-        Vector3 goal = player.transform.position - rot * Vector3.forward * distances[index % distances.Length];
+        Vector3 goal = player.position + Vector3.back * screenOffset;
+        goal.y = groundHeight; // oyuncu havaya fırlayınca kamera yükselmesin, sıçrama belli olsun
+        bool dashing = controls != null && controls.IsDashing;
+        float dt = Time.deltaTime;
 
-        if (!snapped || smoothTime <= 0f)
+        if (!snapped)
         {
-            transform.position = goal; // ilk karede direkt oyuncunun üstüne git
+            focus = goal; // ilk karede direkt oyuncuya git
+            focusVelocity = Vector3.zero;
             snapped = true;
         }
-        else
+        else if (dt > 0f)
         {
-            transform.position = Vector3.SmoothDamp(transform.position, goal, ref velocity, smoothTime);
+            // Dash'te kamera hemen yetişmez; sonra yavaşça normale döner
+            lagTime = dashing ? dashFollowTime : Mathf.MoveTowards(lagTime, followTime, dt * 0.4f);
+            focus = Vector3.SmoothDamp(focus, goal, ref focusVelocity, lagTime);
+            focus = goal + Vector3.ClampMagnitude(focus - goal, maxLag);
+
+            fovKick = Mathf.MoveTowards(fovKick, dashing ? dashFovKick : 0f, dt * (dashing ? 60f : 18f));
+            extra = Mathf.SmoothDamp(extra, ExtraDistance(), ref extraVelocity, 0.9f);
         }
 
+        cam.fieldOfView = baseFov + fovKick;
         transform.rotation = rot;
+        transform.position = focus - rot * Vector3.forward * (Distance + extra);
+
+        // Oyuncuyu kapatan engeller seyrelsin (bkz. Clay.shader)
+        Vector3 chest = player.position + Vector3.up * 0.5f;
+        Vector3 view = cam.WorldToViewportPoint(chest);
+        Shader.SetGlobalVector(PlayerViewId, new Vector4(view.x, view.y, view.z, 0.12f));
+    }
+
+    // En yakın birkaç top ne kadar yayılmışsa kamera o kadar geri çekilir
+    float ExtraDistance()
+    {
+        int count = Momentum.Active.Count;
+        if (count == 0) return 0f;
+
+        if (nearest.Length < count) nearest = new float[Mathf.Max(count, 160)];
+        for (int i = 0; i < count; i++)
+            nearest[i] = Vector3.Distance(Momentum.Active[i].transform.position, player.position);
+        System.Array.Sort(nearest, 0, count);
+
+        int used = Mathf.Min(spreadBalls, count);
+        float sum = 0f;
+        for (int i = 0; i < used; i++) sum += nearest[i];
+        return Mathf.InverseLerp(spreadRange.x, spreadRange.y, sum / used) * maxExtraDistance;
+    }
+
+    // Uzakta birleşen toplar gözden kaçmasın: ekran dışındakiler kenarda nokta olarak görünür
+    void OnGUI()
+    {
+        if (Event.current.type != EventType.Repaint || player == null || GameMenu.IsOpen) return;
+        if (marker == null) marker = CreateDot(64);
+
+        float unit = Screen.height / 1080f;
+        float margin = 28f * unit;
+        foreach (Momentum ball in Momentum.Active)
+        {
+            float size = ball.Size;
+            if (size < 1.5f) continue;
+
+            Vector3 v = cam.WorldToViewportPoint(ball.transform.position);
+            if (v.z > 0f && v.x > 0f && v.x < 1f && v.y > 0f && v.y < 1f) continue;
+
+            var dir = new Vector2(v.x - 0.5f, v.y - 0.5f);
+            if (v.z < 0f) dir = -dir; // kameranın arkasındaysa yön ters döner
+            float scale = 0.5f / Mathf.Max(Mathf.Abs(dir.x), Mathf.Abs(dir.y), 0.0001f);
+            dir *= scale;
+
+            float x = Mathf.Clamp((0.5f + dir.x) * Screen.width, margin, Screen.width - margin);
+            float y = Mathf.Clamp((0.5f - dir.y) * Screen.height, margin, Screen.height - margin);
+            float r = (7f + 2f * size) * unit;
+
+            GUI.color = new Color(0.1f, 0.2f, 0.4f, 0.85f);
+            GUI.DrawTexture(new Rect(x - r - 3f * unit, y - r - 3f * unit, (r + 3f * unit) * 2f, (r + 3f * unit) * 2f), marker);
+            GUI.color = Color.white;
+            GUI.DrawTexture(new Rect(x - r, y - r, r * 2f, r * 2f), marker);
+        }
+        GUI.color = Color.white;
+    }
+
+    static Texture2D CreateDot(int size)
+    {
+        var texture = new Texture2D(size, size, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+        float half = size * 0.5f;
+        for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                float d = new Vector2(x + 0.5f - half, y + 0.5f - half).magnitude;
+                texture.SetPixel(x, y, new Color(1f, 1f, 1f, Mathf.Clamp01(half - d)));
+            }
+        texture.Apply();
+        return texture;
     }
 }

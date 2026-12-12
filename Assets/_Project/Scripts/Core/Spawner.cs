@@ -11,7 +11,7 @@ public class Spawner : MonoBehaviour
 {
     [SerializeField] private GameObject playerPrefab;
     [SerializeField] private Momentum snowballPrefab; // Momentum scripti olan kartopu prefabı
-    [SerializeField] private Renderer floor;          // zemin: doğma alanı ve yüksekliği
+    [SerializeField] private Collider floor;          // zemin: doğma alanı ve yüksekliği
 
     [Header("Başlangıç")]
     [SerializeField] private int count = 12;            // oyun başında doğan top sayısı

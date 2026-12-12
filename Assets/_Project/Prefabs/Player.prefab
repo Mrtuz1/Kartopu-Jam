@@ -163,6 +163,7 @@ MonoBehaviour:
   dashDuration: 0.22
   dashSpeedMultiplier: 2.2
   dashCooldown: 1.2
+  gravityScale: 2.5
   deadzone: 0.15
   actions: {fileID: -944628639613478452, guid: b9a32173dcdffa24da17f7894c17997d, type: 3}
 --- !u!114 &2355682209302379924
@@ -185,7 +186,11 @@ MonoBehaviour:
   - 0.32
   - 0.42
   - 0.55
-  knockbackSpeed: 7
-  knockbackPerLevel: 1.5
-  knockbackDuration: 0.25
+  slowDuration: 2
+  recoveryPerSecond: 0.1
+  knockbackSpeed: 11
+  knockbackPerLevel: 2
+  knockUpSpeed: 8
+  knockUpPerLevel: 0.5
+  knockbackDuration: 0.45
   invulnerability: 1
