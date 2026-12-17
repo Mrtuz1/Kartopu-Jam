@@ -43,9 +43,12 @@ public class HerdDirector : MonoBehaviour
         if (Instance == this) Instance = null;
     }
 
-#if UNITY_EDITOR
-    public void SnapSpeed(float speed) { HerdSpeed = speed; } // F8 test kısayolu için
-#endif
+    // Kovalamaca atlanırsa (kısa tur, F8) sürü ve oyuncu hızı tam turun sonundaki gibi olsun: boss değişmesin
+    public void SkipAhead(float stageSpeed)
+    {
+        if (driftPerSecond > 0f) startTime = Time.time - maxDrift / driftPerSecond;
+        HerdSpeed = Mathf.Min(stageSpeed + maxDrift, maxHerdSpeed);
+    }
 
     void FixedUpdate()
     {

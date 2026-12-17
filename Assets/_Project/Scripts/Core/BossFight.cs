@@ -28,6 +28,8 @@ public class BossFight : MonoBehaviour
     [SerializeField] private float aimTime = 1.3f;
     [SerializeField] private float steering = 9f;     // hücumda dönebildiği açı (derece/sn)
     [SerializeField] private int damageLevel = 3;     // oyuncuya çarpınca hangi seviye top gibi vurur
+    [SerializeField] private float blastRadius = 8f;  // binaya ya da dağa çarpınca bu alan savrulur (dash ile kaçılır)
+    [SerializeField] private float blastSlow = 0.3f;  // patlamaya yakalanınca hız kaybı
 
     [Header("Faz 2: sıçrama")]
     [SerializeField] private float jumpSize = 4.5f;
@@ -46,6 +48,9 @@ public class BossFight : MonoBehaviour
     [SerializeField] private int obstacleCount = 14;
     [SerializeField] private float bumpSlow = 0.15f;  // engele çarpınca hız kaybı
 
+    [Header("Tırmanma")]
+    [SerializeField] private float speedUpPerHit = 0.18f; // fazda her vuruşta boss bu kadar hızlanır
+
     private enum Mood { Idle, Aim, Charge, Stunned, Crouch, Jump, Shadow }
 
     private const float HitMargin = 0.3f;   // boss yarıçapının dışında bu kadarı da vurur
@@ -58,6 +63,15 @@ public class BossFight : MonoBehaviour
     private int hits;  // bu fazda boss'a indirilen vuruş
     private Mood mood;
     private float timer;
+    private float span; // süren hareketin toplam süresi
+    private Mesh aimMesh;
+    private Material eyes;
+    private readonly List<Vector3> aimVertices = new List<Vector3>();
+    private readonly List<Color> aimColors = new List<Color>();
+    private readonly List<int> aimTriangles = new List<int>();
+
+    // Her canda o faz hızlanır: 0, 1, 2 vuruşta 1,00 / 1,18 / 1,36
+    private float Pace => 1f + speedUpPerHit * hits;
 
     private Transform boss;
     private Rigidbody body;
@@ -65,7 +79,11 @@ public class BossFight : MonoBehaviour
     private Transform visual;
     private Transform face; // yuvarlanmaz, gittiği yöne bakar
     private Transform aimStrip;
+    private Transform blastMark;  // çarpma alanının yerdeki işareti
+    private Mesh blastMesh;
+    private Vector3 blastCenter;  // çizilen alanın ortası: hasar da buradan
     private Transform shadow;
+    private float aimDrawnAt, blastDrawnAt; // şerit ve patlama alanı yalnız yeni pozda çizilir
     private Material shadowInstance;
     private float diameter;
     private float height;     // zeminden yükseklik (sıçrama)
@@ -123,7 +141,7 @@ public class BossFight : MonoBehaviour
 
         Vector3 center = arena.Center;
         cam.Frame(center, 36f);
-        Sfx.Play(Sfx.Id.Rumble);
+        Sfx.Avalanche();
         yield return Wait(1f);
 
         // Tüm toplar merkeze uçar, dev top büyür
@@ -173,7 +191,7 @@ public class BossFight : MonoBehaviour
         playerBody.position = spot;
         player.position = spot;
 
-        Hud.Banner("FAZ 1 · HÜCUMUNU BİNAYA ÇARPTIR!", 4f);
+        Hud.Banner("PHASE 1 · MAKE IT CHARGE INTO A BUILDING!", 4f);
         yield return Wait(2.2f);
 
         Hud.Letterbox(false);
@@ -221,16 +239,33 @@ public class BossFight : MonoBehaviour
         body.interpolation = RigidbodyInterpolation.Interpolate;
 
         visual = CreateSnow(boss);
+        // Yoğrulma izi boss'la birlikte büyümesin, dağdaki boyda kalsın (yoksa dev top pürüzsüz görünür)
+        var skin = visual.GetComponent<MeshRenderer>();
+        var clay = new Material(skin.sharedMaterial);
+        clay.SetFloat("_DetailScale", 0.45f * bossSize);
+        clay.SetFloat("_Bump", 0.75f);
+        skin.sharedMaterial = clay;
         face = CreateFace(boss, true);
 
-        var strip = GameObject.CreatePrimitive(PrimitiveType.Cube);
-        strip.name = "BossAim";
-        Destroy(strip.GetComponent<Collider>());
+        var strip = new GameObject("BossAim");
         aimStrip = strip.transform;
-        var renderer = strip.GetComponent<MeshRenderer>();
-        renderer.sharedMaterial = aimMaterial;
+        aimMesh = new Mesh();
+        aimMesh.MarkDynamic();
+        strip.AddComponent<MeshFilter>().sharedMesh = aimMesh;
+        var renderer = strip.AddComponent<MeshRenderer>();
+        renderer.sharedMaterial = new Material(shadowMaterial) { color = Color.white }; // saydam; rengi köşeler verir
         renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         strip.SetActive(false);
+
+        var mark = new GameObject("BossBlast");
+        blastMark = mark.transform;
+        blastMesh = new Mesh();
+        blastMesh.MarkDynamic();
+        mark.AddComponent<MeshFilter>().sharedMesh = blastMesh;
+        var markRenderer = mark.AddComponent<MeshRenderer>();
+        markRenderer.sharedMaterial = renderer.sharedMaterial;
+        markRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        mark.SetActive(false);
 
         SetSize(diameter);
         Place();
@@ -245,6 +280,7 @@ public class BossFight : MonoBehaviour
         child.transform.localScale = source == snowballPrefab.transform ? Vector3.one : source.localScale;
         child.AddComponent<MeshFilter>().sharedMesh = source.GetComponent<MeshFilter>().sharedMesh;
         child.AddComponent<MeshRenderer>().sharedMaterial = source.GetComponent<MeshRenderer>().sharedMaterial;
+        Stepped.Add(child.transform, false, true); // dönüp ilerlerken dokusu da kaynar
         return child.transform;
     }
 
@@ -253,6 +289,7 @@ public class BossFight : MonoBehaviour
     {
         var root = new GameObject("Face").transform;
         root.SetParent(parent, false);
+        Stepped.Add(root);
         float tilt = angry ? 24f : -24f;
         for (int side = -1; side <= 1; side += 2)
         {
@@ -270,7 +307,12 @@ public class BossFight : MonoBehaviour
         part.transform.localPosition = at;
         part.transform.localRotation = rotation;
         part.transform.localScale = scale;
-        part.GetComponent<MeshRenderer>().sharedMaterial = faceMaterial;
+        if (eyes == null)
+        {
+            eyes = new Material(faceMaterial);
+            eyes.SetFloat("_SeeThrough", 0f); // oyuncu dibine girince göz ve kaş noktalanmasın
+        }
+        part.GetComponent<MeshRenderer>().sharedMaterial = eyes;
     }
 
     void SetSize(float size)
@@ -356,13 +398,13 @@ public class BossFight : MonoBehaviour
                 break;
 
             case Mood.Crouch:
-                squash = Mathf.Clamp01(1f - timer / CrouchTime);
+                squash = Mathf.Clamp01(1f - timer / span);
                 SetSize(diameter);
                 if (timer <= 0f) StartJump();
                 break;
 
             case Mood.Jump:
-                float up = Mathf.Clamp01(1f - timer / JumpTime);
+                float up = Mathf.Clamp01(1f - timer / span);
                 height = FlightHeight * up * up;
                 if (height > 8f) ShowBoss(false);
                 if (timer <= 0f) StartShadow();
@@ -384,6 +426,7 @@ public class BossFight : MonoBehaviour
         mood = Mood.Stunned;
         timer = seconds;
         aimStrip.gameObject.SetActive(false);
+        blastMark.gameObject.SetActive(false);
     }
 
     // ---- Faz 1: hücum ----
@@ -392,16 +435,17 @@ public class BossFight : MonoBehaviour
     {
         if (building == null) SpawnBuilding();
         mood = Mood.Aim;
-        timer = aimTime;
+        span = timer = aimTime / Pace;
     }
 
     void Charge(float radius, Vector3 toPlayer, float dt)
     {
         if (Vector3.Dot(direction, toPlayer) > 0f)
-            direction = Vector3.RotateTowards(direction, toPlayer.normalized, steering * Mathf.Deg2Rad * dt, 0f);
+            direction = Vector3.RotateTowards(direction, toPlayer.normalized, steering * Pace * Mathf.Deg2Rad * dt, 0f);
 
-        float step = chargeSpeed * dt;
+        float step = chargeSpeed * Pace * dt;
         Vector3 next = position + direction * step;
+        if (phase == 1) MarkBlast(position + direction * PathLength(radius, out _), 1f);
 
         if (IsBuildingAt(next, radius)) HitBuilding();
         else if (!Arena.Instance.Contains(next, radius))
@@ -409,6 +453,7 @@ public class BossFight : MonoBehaviour
             SnowFX.Burst(position + direction * radius + Vector3.up, 24);
             Sfx.Play(Sfx.Id.Thud);
             cam.Shake(0.3f, 0.3f);
+            if (phase == 1) Blast();
             StartStun(1f);
         }
         else
@@ -464,7 +509,9 @@ public class BossFight : MonoBehaviour
         building.Demolish();
         building = null;
         hits++;
+        Sfx.BossHits++;
         Impact();
+        Blast();
 
         if (hits >= dashHits)
         {
@@ -474,8 +521,8 @@ public class BossFight : MonoBehaviour
 
         position = Arena.Instance.Clamp(position - direction * 1.5f, diameter * 0.5f);
         spawner.SpawnDebris(position, 1);
-        Hud.Banner("İSABET!  " + (dashHits - hits) + " KALDI", 1.5f);
-        StartStun(1.7f);
+        Hud.Banner("HIT!  " + (dashHits - hits) + " LEFT", 1.5f);
+        StartStun(1.7f / Pace);
     }
 
     void Impact()
@@ -489,21 +536,142 @@ public class BossFight : MonoBehaviour
         foreach (Momentum ball in new List<Momentum>(Momentum.Active)) ball.Despawn();
     }
 
-    // Şerit, boss'un gideceği yolu ve vuruş genişliğini birebir gösterir
-    void ShowAim(float radius)
+    // Hücumun kaç birim sonra duracağı. onTarget: yol binaya çıkıyor
+    float PathLength(float radius, out bool onTarget)
     {
-        float length = 2f;
+        float length = 0.5f;
+        onTarget = false;
         while (length < 40f)
         {
             Vector3 p = position + direction * length;
-            if (!Arena.Instance.Contains(p, radius) || IsBuildingAt(p, radius)) break;
-            length += 1f;
+            if (IsBuildingAt(p, radius)) { onTarget = true; break; }
+            if (!Arena.Instance.Contains(p, radius)) break;
+            length += 0.5f;
         }
-        length += radius;
+        return length;
+    }
+
+    // Yerdeki yuvarlak alan: hücum burada bitecek, içinde durma. strength: belirginlik
+    void MarkBlast(Vector3 center, float strength)
+    {
+        blastCenter = center; // hasar her karede güncel yerden
+        if (blastMark.gameObject.activeSelf && blastDrawnAt == Claymation.Now) return;
+        blastDrawnAt = Claymation.Now;
+        blastMark.gameObject.SetActive(true);
+        blastMark.position = center + Vector3.up * 0.04f;
+
+        const int sides = 48;
+        Color tint = new Color(0.9f, 0.07f, 0.08f).linear;
+        Color middle = tint, inner = tint, edge = tint;
+        middle.a = Mathf.Min(1f, 0.08f * strength);
+        inner.a = Mathf.Min(1f, 0.3f * strength);
+        edge.a = Mathf.Min(1f, 0.85f * strength);
+
+        aimVertices.Clear();
+        aimColors.Clear();
+        aimTriangles.Clear();
+        for (int i = 0; i < sides; i++)
+        {
+            float a = i * Mathf.PI * 2f / sides;
+            float b = (i + 1) * Mathf.PI * 2f / sides;
+            Vector3 from = new Vector3(Mathf.Sin(a), 0f, Mathf.Cos(a)) * blastRadius;
+            Vector3 to = new Vector3(Mathf.Sin(b), 0f, Mathf.Cos(b)) * blastRadius;
+            float rim = 1f - 0.3f / blastRadius;
+            AimQuad(Vector3.zero, Vector3.zero, to * rim, from * rim, middle, inner);
+            AimQuad(from * rim, to * rim, to, from, edge, edge);
+        }
+        blastMesh.Clear();
+        blastMesh.SetVertices(aimVertices);
+        blastMesh.SetColors(aimColors);
+        blastMesh.SetTriangles(aimTriangles, 0);
+    }
+
+    // Çarpma patlaması: işaretli alandaki oyuncu savrulur
+    void Blast()
+    {
+        cam.Shake(0.8f, 0.5f);
+        Sfx.Play(Sfx.Id.Smash);
+        SnowFX.Blast(blastCenter, blastRadius);
+        StartCoroutine(Flash());
+        if (Flat(playerBody.position - blastCenter).magnitude <= blastRadius) damage.Crush(blastCenter, blastSlow);
+    }
+
+    // Patlayan alan bir an parlayıp söner: neresinin vurulduğu görünsün
+    IEnumerator Flash()
+    {
+        const float seconds = 0.4f;
+        for (float t = 0f; t < seconds; t += Time.deltaTime)
+        {
+            MarkBlast(blastCenter, Mathf.Lerp(2.2f, 0f, t / seconds));
+            yield return null;
+        }
+        blastMark.gameObject.SetActive(false);
+    }
+
+    // Boss'un gideceği yolu bulur ve çizer; genişlik vuruş alanıyla birebir aynı
+    void ShowAim(float radius)
+    {
+        bool onTarget;
+        float length = PathLength(radius, out onTarget);
+        if (phase == 1) MarkBlast(position + direction * length, Mathf.Lerp(0.55f, 1f, 1f - timer / span));
+        DrawAim(radius * 0.6f, length + radius, radius + HitMargin, timer <= 0.4f, onTarget, 1f - timer / span);
+    }
+
+    // Soluk şerit, iki kenar çizgisi ve ileri akan oklar. Yön kilitlenince yanıp söner;
+    // yol binaya çıkıyorsa altın rengine döner.
+    void DrawAim(float start, float end, float half, bool locked, bool onTarget, float charge)
+    {
+        if (aimStrip.gameObject.activeSelf && aimDrawnAt == Claymation.Now) return;
+        aimDrawnAt = Claymation.Now;
         aimStrip.gameObject.SetActive(true);
-        aimStrip.position = position + direction * (length * 0.5f) + Vector3.up * 0.04f;
+        aimStrip.position = position + Vector3.up * 0.06f;
         aimStrip.rotation = Quaternion.LookRotation(direction);
-        aimStrip.localScale = new Vector3(diameter + HitMargin * 2f, 0.04f, length);
+        aimVertices.Clear();
+        aimColors.Clear();
+        aimTriangles.Clear();
+
+        Color tint = (onTarget ? new Color(1f, 0.7f, 0.05f) : new Color(0.9f, 0.07f, 0.08f)).linear;
+        float glow = locked ? 0.9f + 0.1f * Mathf.Sin(Claymation.Now * 35f) : Mathf.Lerp(0.8f, 0.95f, charge);
+        float fade = Mathf.Lerp(start, end, onTarget ? 0.95f : 0.75f); // uca doğru solar
+
+        AimStrip(-half, half, start, fade, end, tint, locked ? 0.5f : Mathf.Lerp(0.22f, 0.36f, charge));
+        AimStrip(-half, -half + 0.22f, start, fade, end, tint, glow);
+        AimStrip(half - 0.22f, half, start, fade, end, tint, glow);
+
+        const float spacing = 2.8f;
+        float wing = half * 0.5f;
+        for (float z = start + 0.3f + Mathf.Repeat(Claymation.Now * 9f * Pace, spacing); z + 1.6f < end; z += spacing)
+        {
+            Color c = tint;
+            c.a = glow * Mathf.Clamp01((end - z - 1.6f) / 1.5f);
+            AimQuad(new Vector3(-wing, 0f, z), new Vector3(0f, 0f, z + 1f), new Vector3(0f, 0f, z + 1.6f), new Vector3(-wing, 0f, z + 0.6f), c, c);
+            AimQuad(new Vector3(0f, 0f, z + 1f), new Vector3(wing, 0f, z), new Vector3(wing, 0f, z + 0.6f), new Vector3(0f, 0f, z + 1.6f), c, c);
+        }
+
+        aimMesh.Clear();
+        aimMesh.SetVertices(aimVertices);
+        aimMesh.SetColors(aimColors);
+        aimMesh.SetTriangles(aimTriangles, 0);
+    }
+
+    // z boyunca düz şerit; fade'den sonra ucu saydamlaşır
+    void AimStrip(float x0, float x1, float z0, float fade, float z1, Color color, float alpha)
+    {
+        color.a = alpha;
+        Color clear = color;
+        clear.a = 0f;
+        AimQuad(new Vector3(x0, 0f, z0), new Vector3(x1, 0f, z0), new Vector3(x1, 0f, fade), new Vector3(x0, 0f, fade), color, color);
+        AimQuad(new Vector3(x0, 0f, fade), new Vector3(x1, 0f, fade), new Vector3(x1, 0f, z1), new Vector3(x0, 0f, z1), color, clear);
+    }
+
+    // a, b: ilk kenar (near rengi), c, d: karşı kenar (far rengi)
+    void AimQuad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color near, Color far)
+    {
+        int i = aimVertices.Count;
+        aimVertices.Add(a); aimVertices.Add(b); aimVertices.Add(c); aimVertices.Add(d);
+        aimColors.Add(near); aimColors.Add(near); aimColors.Add(far); aimColors.Add(far);
+        aimTriangles.Add(i); aimTriangles.Add(i + 2); aimTriangles.Add(i + 1);
+        aimTriangles.Add(i); aimTriangles.Add(i + 3); aimTriangles.Add(i + 2);
     }
 
     // ---- Faz 2: sıçrama ----
@@ -514,10 +682,11 @@ public class BossFight : MonoBehaviour
         hits = 0;
         mood = Mood.Idle;
         aimStrip.gameObject.SetActive(false);
+        blastMark.gameObject.SetActive(false);
         if (building != null) building.Demolish();
         building = null;
         ClearBalls();
-        Hud.Banner("FAZ 2 · GÖLGEDEN KAÇ, ONU AĞACA DÜŞÜR!", 4f);
+        Hud.Banner("PHASE 2 · DODGE THE SHADOW, DROP IT ON A TREE!", 4f);
         Sfx.Play(Sfx.Id.Charge);
 
         position = Arena.Instance.Clamp(position, jumpSize * 0.5f);
@@ -570,26 +739,27 @@ public class BossFight : MonoBehaviour
     void StartCrouch()
     {
         mood = Mood.Crouch;
-        timer = CrouchTime;
+        span = timer = CrouchTime / Pace;
         roll = Quaternion.identity; // basılırken küre yamuk görünmesin
     }
 
     void StartJump()
     {
         mood = Mood.Jump;
-        timer = JumpTime;
+        span = timer = JumpTime / Pace;
         squash = 0f;
         SetSize(diameter);
         shell.enabled = false;
         CastShadow(false);
         SnowFX.Burst(position + Vector3.up * 0.5f, 30);
         Sfx.Play(Sfx.Id.Charge);
+        Sfx.Fall((JumpTime + shadowTime) / Pace, Pace); // her canda daha hızlı ve tiz
     }
 
     void StartShadow()
     {
         mood = Mood.Shadow;
-        timer = shadowTime;
+        span = timer = shadowTime / Pace;
         ShowBoss(false);
         if (shadow == null) CreateShadow();
         shadow.gameObject.SetActive(true);
@@ -599,23 +769,25 @@ public class BossFight : MonoBehaviour
     // Gölge oyuncuyu izleyerek büyür; sonunda yerine kilitlenir ve boss tepesine iner
     void TrackShadow(float radius, float dt)
     {
-        if (timer > lockTime)
+        float hold = Mathf.Max(0.45f, lockTime / Pace); // kaçacak kadar süre hep kalsın
+        float fall = FallTime / Pace;
+        if (timer > hold)
         {
             Vector3 goal = new Vector3(playerBody.position.x, position.y, playerBody.position.z);
             float speed = Mathf.Max(HerdDirector.Instance.PlayerSpeed * 1.1f, Flat(goal - position).magnitude * 2f);
             position = Arena.Instance.Clamp(Vector3.MoveTowards(position, goal, speed * dt), radius);
         }
 
-        float grow = Mathf.Clamp01((shadowTime - timer) / shadowTime);
+        float grow = Mathf.Clamp01((span - timer) / span);
         float size = (diameter + HitMargin * 2f) * Mathf.Lerp(0.25f, 1f, grow);
         shadow.position = new Vector3(position.x, Arena.Instance.GroundY + 0.06f, position.z);
         shadow.localScale = new Vector3(size, 1f, size);
         if (shadowInstance != null)
-            shadowInstance.color = timer <= lockTime ? new Color(0.55f, 0.08f, 0.1f, 0.65f) : shadowMaterial.color; // kızarınca kaç
+            shadowInstance.color = timer <= hold ? new Color(0.55f, 0.08f, 0.1f, 0.65f) : shadowMaterial.color; // kızarınca kaç
 
-        if (timer <= FallTime)
+        if (timer <= fall)
         {
-            height = FlightHeight * Mathf.Clamp01(timer / FallTime);
+            height = FlightHeight * Mathf.Clamp01(timer / fall);
             ShowBoss(true);
         }
         if (timer <= 0f) Land(radius);
@@ -628,7 +800,7 @@ public class BossFight : MonoBehaviour
         CastShadow(true);
         shadow.gameObject.SetActive(false);
         Impact();
-        Sfx.Play(Sfx.Id.Smash);
+        Sfx.Landed();
 
         // Altında kalan: çok yavaşlar; gövdenin dışına alınır
         Vector3 off = Flat(playerBody.position - position);
@@ -652,27 +824,29 @@ public class BossFight : MonoBehaviour
 
         if (tree == null)
         {
-            StartStun(1.1f);
+            StartStun(1.1f / Pace);
             return;
         }
 
         trees.Remove(tree);
         tree.Demolish();
         hits++;
+        Sfx.BossHits++;
         if (hits >= treeHits)
         {
             StartCoroutine(ToHuntPhase());
             return;
         }
-        Hud.Banner("AĞACA SAPLANDI!  " + (treeHits - hits) + " KALDI", 1.8f);
+        Hud.Banner("STUCK ON A TREE!  " + (treeHits - hits) + " LEFT", 1.8f);
         SpawnTree();
-        StartStun(2f);
+        StartStun(2f / Pace);
     }
 
     void CreateShadow()
     {
         var renderer = CreateFlatRing("BossShadow", 0f, 0.5f, shadowMaterial); // çap 1
         shadow = renderer.transform;
+        Stepped.Add(shadow);
         if (shadowMaterial != null) shadowInstance = renderer.material;
     }
 
@@ -727,7 +901,7 @@ public class BossFight : MonoBehaviour
         shell.enabled = true;
         spawner.Paused = true; // bu fazda kovalayan yok: avcı sensin
         ClearBalls();
-        Hud.Banner("FAZ 3 · SIRA SENDE: YAKALA VE PATLAT!", 4f);
+        Hud.Banner("PHASE 3 · YOUR TURN: CATCH AND POP THEM!", 4f);
         Sfx.Play(Sfx.Id.Rumble);
 
         for (float t = 0f; t < 1.1f; t += Time.deltaTime)
@@ -780,6 +954,7 @@ public class BossFight : MonoBehaviour
         Transform ring = CreateFlatRing("Ring", 0.62f, 0.82f, aimMaterial).transform;
         ring.SetParent(go.transform, false);
         ring.localPosition = Vector3.up * (-0.5f + 0.05f / preySize);
+        Stepped.Add(ring);
 
         var prey = go.AddComponent<BossPrey>();
         prey.radius = preySize * 0.5f;
@@ -812,11 +987,14 @@ public class BossFight : MonoBehaviour
 
         // Uzun sürerse yorulurlar: oyun tıkanmasın
         float tired = Mathf.Lerp(1f, 0.8f, Mathf.InverseLerp(25f, 50f, Time.time - preyStart));
-        float speed = HerdDirector.Instance.PlayerSpeed * fleeSpeed * tired;
+        // Her patlayan top kalanları hızlandırır; yine de oyuncudan yavaştırlar
+        int popped = preyCount - preys.Count;
+        float speed = HerdDirector.Instance.PlayerSpeed * Mathf.Min(0.93f, fleeSpeed * (1f + speedUpPerHit * 0.2f * popped)) * tired;
 
         for (int i = preys.Count - 1; i >= 0; i--)
         {
             preys[i].maxSpeed = speed;
+            preys[i].acceleration = fleeAcceleration * (1f + speedUpPerHit * popped);
             if (Flat(playerBody.position - preys[i].transform.position).magnitude < preys[i].radius + 0.65f) Pop(preys[i]);
         }
     }
@@ -824,6 +1002,8 @@ public class BossFight : MonoBehaviour
     void Pop(BossPrey prey)
     {
         preys.Remove(prey);
+        Sfx.BossHits++;
+        preyStart = Time.time; // yorgunluk baştan: kalanlar yeni hızında koşsun
         Vector3 at = prey.transform.position;
         for (int i = 0; i < 6; i++) SnowFX.Burst(at + Random.insideUnitSphere * prey.radius, 14);
         Sfx.Play(Sfx.Id.Smash);
@@ -831,7 +1011,7 @@ public class BossFight : MonoBehaviour
         Destroy(prey.gameObject);
 
         if (preys.Count == 0) StartCoroutine(Win(at));
-        else Hud.Banner("PATLADI!  " + preys.Count + " KALDI", 1.5f);
+        else Hud.Banner("POPPED!  " + preys.Count + " LEFT", 1.5f);
     }
 
     IEnumerator Win(Vector3 at)
@@ -851,15 +1031,17 @@ public class BossFight : MonoBehaviour
         Sfx.Play(Sfx.Id.Win);
 
         float time = GameProgress.Instance.RunTime;
-        float best = PlayerPrefs.GetFloat("eniyi", float.MaxValue);
+        // En iyi süre zorluk başına ayrı tutulur (Kolay eski anahtarı kullanır)
+        string key = GameProgress.Difficulty == 0 ? "eniyi" : "eniyi" + GameProgress.Difficulty;
+        float best = PlayerPrefs.GetFloat(key, float.MaxValue);
         if (time < best)
         {
             best = time;
-            PlayerPrefs.SetFloat("eniyi", best);
+            PlayerPrefs.SetFloat(key, best);
             PlayerPrefs.Save();
         }
         yield return new WaitForSeconds(1.2f);
-        GameMenu.Instance.ShowWin("Süre " + Clock(time) + "   ·   En iyi " + Clock(best));
+        GameMenu.Instance.ShowWin(GameProgress.DifficultyName + "   ·   Time " + Clock(time) + "   ·   Best " + Clock(best));
     }
 
     static string Clock(float seconds)
@@ -876,7 +1058,7 @@ public class BossFight : MonoBehaviour
         if (progress.State == GameProgress.Phase.Chase)
         {
             progress.DebugFinal();
-            HerdDirector.Instance.SnapSpeed(progress.Last.herdSpeed);
+            HerdDirector.Instance.SkipAhead(progress.Last.herdSpeed);
         }
         else if (progress.State == GameProgress.Phase.Boss)
         {
@@ -893,7 +1075,7 @@ public class BossFight : MonoBehaviour
         if (phase == 0 || GameMenu.IsOpen || GameProgress.Instance.State != GameProgress.Phase.Boss) return;
 
         float unit = Screen.height / 1080f;
-        float width = 52f * unit, gap = 6f * unit, groupGap = 24f * unit;
+        float width = 34f * unit, gap = 6f * unit, groupGap = 30f * unit;
         int[] size = { dashHits, treeHits, preyCount };
         int[] left =
         {
@@ -906,17 +1088,16 @@ public class BossFight : MonoBehaviour
         for (int g = 0; g < 3; g++) total += size[g] * width + (size[g] - 1) * gap;
         float x = (Screen.width - total) * 0.5f, y = 56f * unit;
 
-        var style = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold, fontSize = Mathf.RoundToInt(26f * unit) };
-        Hud.Outlined(new Rect(x, y - 36f * unit, total, 32f * unit), "DEV ÇIĞ TOPU  ·  FAZ " + phase + " / 3", style);
+        var style = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, font = Hud.TextFont, fontSize = Mathf.RoundToInt(32f * unit), wordWrap = false };
+        Hud.Outlined(new Rect(0f, y - 46f * unit, Screen.width, 44f * unit), "GIANT AVALANCHE BALL  ·  PHASE " + phase + " / 3", style);
 
         for (int g = 0; g < 3; g++)
         {
             for (int i = 0; i < size[g]; i++)
             {
-                var r = new Rect(x, y, width, 22f * unit);
-                Hud.Rounded(r, new Color(0.08f, 0.13f, 0.27f, 0.85f));
-                if (i < left[g])
-                    Hud.Rounded(new Rect(r.x + 4f * unit, r.y + 4f * unit, r.width - 8f * unit, r.height - 8f * unit), new Color(1f, 0.33f, 0.25f));
+                // kalan can kızgın kartopu, giden can boş yuva
+                var center = new Vector2(x + width * 0.5f, y + width * 0.4f);
+                Hud.Icon(Hud.BallIcon, center, width + 4f * unit, 0f, i < left[g] ? new Color(1f, 0.45f, 0.36f) : Hud.EmptyBall);
                 x += width + gap;
             }
             x += groupGap - gap;

@@ -50,6 +50,64 @@ public class GameProgress : MonoBehaviour
     [Tooltip("Bu kadar saniye yeni tier açılmazsa arena yine daralır.")]
     [SerializeField] private float stallSeconds = 45f;
 
+    // Zorluk yalnız kovalamacayı değiştirir; boss her zorlukta aynı
+    [Header("Zorluk: aşama başına top hedefi (Kolay = yukarıdaki ballTarget)")]
+    [SerializeField] private int[] mediumBalls = { 24, 30, 32, 34, 36, 38 };
+    [SerializeField] private int[] hardBalls = { 28, 36, 40, 44, 48, 52 };
+    [SerializeField] private int[] waveBonus = { 0, 2, 6 }; // çığ dalgasına eklenen top: Kolay, Orta, Zor
+
+    // Kolay'da top sayısı kısılmaz (kartopu etkisi kalsın); toplar yavaşlar, vuruş hafifler
+    [Header("Kolay: yalnız kovalamacada")]
+    [SerializeField, Range(0.5f, 1f)] private float easyBallSpeed = 0.85f;  // kartopu hız sınırı çarpanı
+    [SerializeField, Range(0.1f, 1f)] private float easyDamage = 0.65f;     // vuruşta hız kaybı çarpanı
+    [SerializeField, Range(1f, 3f)] private float easyRecovery = 1.5f;      // toparlanma hızı çarpanı
+
+    // Sunum hızlı geçsin diye Kolay kısa turdur. Toplar aynı davranır; yalnız seviye eşikleri küçük.
+    [Header("Kolay kısa tur: boss'a çabuk ulaşılsın")]
+    [Tooltip("Her seviye için en büyük topta gereken kartopu sayısı; sonuncusu boss'u getirir.")]
+    [SerializeField] private int[] easyBallsPerLevel = { 1, 2, 3, 4, 5, 6, 8 };
+
+    private bool shortRun; // Update'te tazelenir (zorluk menüde seçilir)
+    public int LevelCount => shortRun ? easyBallsPerLevel.Length : MaxTier;
+    public int SizeOfLevel(int level) => shortRun ? easyBallsPerLevel[Mathf.Clamp(level, 1, LevelCount) - 1] : SizeOfTier(level);
+
+    int LevelOf(int size)
+    {
+        int level = 1;
+        while (level < LevelCount && size >= SizeOfLevel(level + 1)) level++;
+        return level;
+    }
+
+    private static readonly string[] DifficultyNames = { "EASY", "MEDIUM", "HARD" };
+    private const string DifficultyKey = "zorluk";
+
+    // 0 = Kolay, 1 = Orta, 2 = Zor (menüde seçilir, saklanır)
+    public static int Difficulty
+    {
+        get { return Mathf.Clamp(PlayerPrefs.GetInt(DifficultyKey, 0), 0, DifficultyNames.Length - 1); }
+        set { PlayerPrefs.SetInt(DifficultyKey, value); PlayerPrefs.Save(); }
+    }
+
+    public static string DifficultyName => DifficultyNames[Difficulty];
+
+    // Bu aşamada sahnede olması istenen top sayısı (zorluğa göre)
+    public int BallTarget
+    {
+        get
+        {
+            int i = Mathf.Clamp(Step, 1, stages.Length) - 1;
+            int[] list = Difficulty == 1 ? mediumBalls : Difficulty == 2 ? hardBalls : null;
+            return list != null && i < list.Length ? list[i] : Current.ballTarget;
+        }
+    }
+
+    public int WaveBonus => waveBonus[Difficulty];
+
+    private bool easyChase; // Update'te tazelenir: her top her fizik adımında PlayerPrefs okumasın
+    public float BallSpeedScale => easyChase ? easyBallSpeed : 1f;
+    public float DamageScale => easyChase ? easyDamage : 1f;
+    public float RecoveryScale => easyChase ? easyRecovery : 1f;
+
     public Phase State { get; private set; } = Phase.Chase;
     public int Tier { get; private set; } = 1;
     public int Step { get; private set; } = 1;
@@ -71,35 +129,42 @@ public class GameProgress : MonoBehaviour
     public void ReportMerge(int size)
     {
         if (State != Phase.Chase) return;
-        int tier = TierOf(size);
+        shortRun = Difficulty == 0;
+        int tier = LevelOf(size);
         if (tier <= Tier) return;
 
         Tier = tier;
         stallTimer = 0f;
 
-        if (tier >= MaxTier)
+        if (tier >= LevelCount)
         {
+            // Kısa turda da boss aynı olsun: arena aşaması ve sürü (dolayısıyla oyuncu) hızı tam turdaki gibi
+            Step = stages.Length;
+            if (shortRun && HerdDirector.Instance != null) HerdDirector.Instance.SkipAhead(Last.herdSpeed);
             State = Phase.Cinematic;
             FinalReached?.Invoke();
             return;
         }
 
-        Hud.Banner("TIER " + tier + "!", 2f);
-        Sfx.Play(Sfx.Id.TierUp);
-        Advance(tier);
+        Hud.Banner("LEVEL " + tier + "!", 2f);
+        if (!Advance(tier)) Sfx.Play(Sfx.Id.TierUp); // çığ geliyorsa bildirim sesi onun güm'üdür
     }
 
-    void Advance(int step)
+    // false: arena zaten bu aşamada, çığ gelmiyor
+    bool Advance(int step)
     {
         step = Mathf.Min(step, stages.Length);
-        if (step <= Step) return;
+        if (step <= Step) return false;
         Step = step;
         stallTimer = 0f;
         StepChanged?.Invoke(step);
+        return true;
     }
 
     void Update()
     {
+        shortRun = Difficulty == 0;
+        easyChase = State == Phase.Chase && shortRun;
         if (State == Phase.Chase || State == Phase.Boss) RunTime += Time.deltaTime;
         if (State != Phase.Chase) return;
 

@@ -21,21 +21,6 @@ public class Pickup : MonoBehaviour
 
     private bool IsAnti => kind == PickupKind.Mud || kind == PickupKind.Rage;
 
-    public string Label
-    {
-        get
-        {
-            switch (kind)
-            {
-                case PickupKind.Turbo: return "TURBO";
-                case PickupKind.Freeze: return "DONDUR";
-                case PickupKind.Teleport: return "IŞINLAN";
-                case PickupKind.Mud: return "ÇAMUR";
-                default: return "ÖFKE";
-            }
-        }
-    }
-
     public void Show(Vector3 position, float lifetime)
     {
         transform.position = position;
@@ -75,19 +60,22 @@ public class Pickup : MonoBehaviour
             case PickupKind.Turbo:
                 player.ApplySpeedEffect(playerSpeed, duration);
                 spawner.Announce("TURBO!");
+                Sfx.Turbo();
                 break;
             case PickupKind.Freeze:
                 foreach (Momentum ball in Momentum.Active) ball.Stun(duration);
-                spawner.Announce("KARTOPLARI DONDU!");
+                spawner.Announce("SNOWBALLS FROZEN!");
+                Sfx.Freeze(duration);
                 break;
             case PickupKind.Teleport:
                 spawner.TeleportToFarCorner(player);
                 player.ApplySpeedEffect(playerSpeed, duration);
-                spawner.Announce("IŞINLANDIN!");
+                spawner.Announce("TELEPORTED!");
                 break;
             case PickupKind.Mud:
                 player.ApplySpeedEffect(playerSpeed, duration);
-                spawner.Announce("ÇAMURA BASTIN!");
+                spawner.Announce("STUCK IN THE MUD!");
+                Sfx.Mud();
                 break;
             case PickupKind.Rage:
                 Enrage();
@@ -104,12 +92,13 @@ public class Pickup : MonoBehaviour
         }
 
         ball.Charge(ballSpeed, duration); // çamur: çarpan top oyuncuya doğru fırlar
-        spawner.Announce("BİR TOP SANA FIRLADI!");
+        spawner.Announce("A BALL IS COMING FOR YOU!");
     }
 
     void Enrage()
     {
         foreach (Momentum ball in Momentum.Active) ball.Boost(ballSpeed, duration);
-        spawner.Announce("KARTOPLARI ÖFKELENDİ!");
+        spawner.Announce("THE SNOWBALLS ARE FURIOUS!");
+        Sfx.Rage();
     }
 }

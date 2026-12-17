@@ -23,7 +23,6 @@ public class PickupSpawner : MonoBehaviour
     private readonly List<Pickup> pool = new List<Pickup>();
     private readonly List<Pickup> free = new List<Pickup>();
     private readonly List<Pickup> lateMud = new List<Pickup>();
-    private Camera cam;
     private float timer;
     private float lateTimer;
     private string message;
@@ -31,7 +30,6 @@ public class PickupSpawner : MonoBehaviour
 
     void Start()
     {
-        cam = Camera.main;
         foreach (Pickup prefab in prefabs)
         {
             for (int i = 0; i < copiesPerKind; i++) pool.Add(Create(prefab));
@@ -157,6 +155,7 @@ public class PickupSpawner : MonoBehaviour
         player.transform.position = point;
         rb.linearVelocity = Vector3.zero;
         FindFirstObjectByType<CamFollow>().SetPlayer(player.gameObject); // kamera süzülmeden anında geçsin
+        Sfx.Teleport();
     }
 
     public void Announce(string text)
@@ -165,31 +164,13 @@ public class PickupSpawner : MonoBehaviour
         messageUntil = Time.time + 1.5f;
     }
 
-    // Geçici arayüz (asıl UI gelince silinebilir): yerdeki kutuların adları ve alınan etkinin yazısı
+    // Alınan etkinin duyurusu, üstte seviye çubuğunun altında
     void OnGUI()
     {
-        if (GameMenu.IsOpen) return; // yazılar menünün üstüne binmesin
+        if (GameMenu.IsOpen || Time.time >= messageUntil) return; // yazı menünün üstüne binmesin
 
-        var style = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
-
-        DrawLabels(pool, style);
-        DrawLabels(lateMud, style);
-
-        if (Time.time < messageUntil)
-        {
-            style.fontSize = 28;
-            GUI.Label(new Rect(0f, 60f, Screen.width, 40f), message, style);
-        }
-    }
-
-    void DrawLabels(List<Pickup> pickups, GUIStyle style)
-    {
-        foreach (Pickup p in pickups)
-        {
-            if (!p.gameObject.activeSelf) continue;
-            Vector3 screen = cam.WorldToScreenPoint(p.transform.position);
-            if (screen.z > 0f)
-                GUI.Label(new Rect(screen.x - 50f, Screen.height - screen.y + 12f, 100f, 20f), p.Label, style);
-        }
+        float unit = Screen.height / 1080f;
+        var style = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, font = Hud.TextFont, fontSize = Mathf.RoundToInt(42f * unit) };
+        Hud.Outlined(new Rect(0f, 122f * unit, Screen.width, 56f * unit), message, style);
     }
 }

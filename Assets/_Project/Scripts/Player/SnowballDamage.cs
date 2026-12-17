@@ -142,7 +142,7 @@ public class SnowballDamage : MonoBehaviour
 
     void AddSlow(float amount)
     {
-        slow += amount;
+        slow += amount * GameProgress.Instance.DamageScale; // Kolay'da hafifler
         if (slow > 0.999f) slow = 1f;
         controls.SpeedMultiplier = 1f - slow;
         recoverAt = Time.time + slowDuration;
@@ -159,7 +159,7 @@ public class SnowballDamage : MonoBehaviour
     {
         if (!IsGameOver && slow > 0f && Time.time >= recoverAt)
         {
-            slow = Mathf.MoveTowards(slow, 0f, recoveryPerSecond * Time.deltaTime);
+            slow = Mathf.MoveTowards(slow, 0f, recoveryPerSecond * GameProgress.Instance.RecoveryScale * Time.deltaTime);
             controls.SpeedMultiplier = 1f - slow;
         }
         AnimateBar(1f - slow, Time.deltaTime);
@@ -193,14 +193,16 @@ public class SnowballDamage : MonoBehaviour
         Rounded(new Rect(inner.x + border, inner.y + border * 0.5f, Mathf.Max(0f, Part(inner, barValue).width - border * 2f), inner.height * 0.28f),
                 new Color(1f, 1f, 1f, 0.35f)); // parlak şerit
 
-        if (barStyle == null) barStyle = new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleLeft };
-        barStyle.fontSize = Mathf.RoundToInt(22f * unit);
+        // üstte kar şapkası, dolgunun ucunda yuvarlanan kartopu
+        GUI.DrawTexture(new Rect(back.x - 2f * unit, back.y - 12f * unit, back.width + 4f * unit, 27f * unit), Hud.SnowCap);
+        Hud.Icon(Hud.BallIcon, new Vector2(Part(inner, barValue).xMax, inner.center.y), 46f * unit, Claymation.Now * 420f * barValue, Color.white);
+
+        if (barStyle == null) barStyle = new GUIStyle(GUI.skin.label) { font = Hud.TextFont, alignment = TextAnchor.MiddleLeft };
+        barStyle.fontSize = Mathf.RoundToInt(28f * unit);
         var text = new Rect(back.x + 16f * unit, back.y, back.width, back.height);
-        string label = "HIZ  %" + Mathf.RoundToInt(barValue * 100f);
-        barStyle.normal.textColor = new Color(0f, 0f, 0f, 0.55f);
-        GUI.Label(new Rect(text.x + 2f * unit, text.y + 2f * unit, text.width, text.height), label, barStyle);
-        barStyle.normal.textColor = Color.white;
-        GUI.Label(text, label, barStyle);
+        string label = "SPEED  " + Mathf.RoundToInt(barValue * 100f) + "%";
+        text.y += 2f * unit; // kar şapkasının altında kalsın
+        Hud.Outlined(text, label, barStyle);
     }
 
     static Rect Part(Rect full, float ratio)

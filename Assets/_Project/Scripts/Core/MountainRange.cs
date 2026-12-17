@@ -15,8 +15,8 @@ public static class MountainRange
 
     private const int Snow = 0, FarSnow = 1, Rock = 2, Tree = 3;
 
-    private static Mesh[] lumps, peaks, rocks;
-    private static Mesh pine, cone, farPeak;
+    private static Mesh[] lumps, mounds, peaks, rocks, pebbles;
+    private static Mesh pine, cap, farPeak;
 
     // half: başlangıçtaki yarım kenar. Dönen dizi: kuzey, doğu, güney, batı
     public static Transform[] Build(Transform parent, Look look, float half, out Transform[] waves)
@@ -68,7 +68,7 @@ public static class MountainRange
                 if (range(0f, 1f) < 0.3f) // öne yuvarlanmış çakıl
                 {
                     float p = range(0.25f, 0.55f);
-                    add(range(0f, 1f) < 0.4f ? Rock : Snow, rocks[random.Next(rocks.Length)],
+                    add(range(0f, 1f) < 0.4f ? Rock : Snow, pebbles[random.Next(pebbles.Length)],
                         new Vector3(x + range(-0.8f, 0.8f), p * 0.2f, range(0.1f, 0.4f)), Vector3.one * p);
                 }
             }
@@ -80,7 +80,7 @@ public static class MountainRange
                 float r = range(1.9f, 2.9f);
                 float h = peakAt(x, z) * range(0.25f, 0.5f);
                 bool stone = range(0f, 1f) < 0.15f;
-                add(stone ? Rock : Snow, stone ? rocks[random.Next(rocks.Length)] : lumps[random.Next(lumps.Length)],
+                add(stone ? Rock : Snow, stone ? rocks[random.Next(rocks.Length)] : mounds[random.Next(mounds.Length)],
                     new Vector3(x, 0f, z), new Vector3(r, h, r));
 
                 int trees = random.Next(0, 3);
@@ -90,7 +90,7 @@ public static class MountainRange
                     float tz = range(2.8f, 3.8f);
                     float tall = Mathf.Clamp(peakAt(tx, tz) * range(0.55f, 0.75f), 1.4f, 3.8f);
                     add(Tree, pine, new Vector3(tx, 0f, tz), new Vector3(tall * 0.42f, tall, tall * 0.42f));
-                    add(Snow, cone, new Vector3(tx, tall * 0.72f, tz), new Vector3(tall * 0.175f, tall * 0.34f, tall * 0.175f)); // karlı uç
+                    add(Snow, cap, new Vector3(tx, tall * 0.73f, tz), new Vector3(tall * 0.235f, tall * 0.32f, tall * 0.235f)); // karlı uç
                 }
             }
 
@@ -103,7 +103,7 @@ public static class MountainRange
                 bool stone = range(0f, 1f) < 0.3f;
                 add(stone ? Rock : Snow, peaks[random.Next(peaks.Length)], new Vector3(x, 0f, z), new Vector3(r, h, r));
                 if (stone) // kayanın karlı tepesi
-                    add(Snow, peaks[random.Next(peaks.Length)], new Vector3(x, h * 0.55f, z), new Vector3(r * 0.52f, h * 0.52f, r * 0.52f));
+                    add(Snow, peaks[random.Next(peaks.Length)], new Vector3(x, h * 0.55f, z), new Vector3(r * 0.46f, h * 0.52f, r * 0.46f));
             }
 
             // 3: uzaktaki sıradağ, hafif mavi
@@ -124,7 +124,7 @@ public static class MountainRange
             for (float x = -half; x <= half; x += range(1.2f, 2f))
             {
                 float r = range(0.9f, 1.8f);
-                add(Snow, lumps[random.Next(lumps.Length)], new Vector3(x, 0f, range(-0.2f, 0.8f)), new Vector3(r, r * range(0.9f, 1.5f), r));
+                add(Snow, mounds[random.Next(mounds.Length)], new Vector3(x, 0f, range(-0.2f, 0.8f)), new Vector3(r, r * range(0.9f, 1.5f), r));
                 front.Add(parts[Snow][parts[Snow].Count - 1]);
             }
             Bake(wave, front, look.snow);
@@ -151,27 +151,28 @@ public static class MountainRange
     static void CreateShapes()
     {
         if (pine != null) return;
-        lumps = new[] { Blob(2, 0.22f, 0f, 1f), Blob(2, 0.3f, 0f, 2f), Blob(2, 0.26f, 0f, 3f) };
+        // Elle yoğrulmuş hamur: köşeli yüz yok, yumuşak topaklar ve üstlerinde ufak bastırma izleri
+        lumps = new[] { Blob(3, 0.22f, 0f, 1f), Blob(3, 0.3f, 0f, 2f), Blob(3, 0.26f, 0f, 3f) };
+        // Yalnız en öndeki sıra ince ağlı; arkadakiler ve çığ dalgası seyrek (performans)
+        mounds = new[] { Blob(2, 0.22f, 0f, 1f), Blob(2, 0.3f, 0f, 2f), Blob(2, 0.26f, 0f, 3f) };
         peaks = new[] { Blob(2, 0.3f, 0.52f, 4f), Blob(2, 0.36f, 0.42f, 5f), Blob(2, 0.28f, 0.6f, 6f) };
-        rocks = new[] { Faceted(Blob(1, 0.4f, 0.25f, 7f)), Faceted(Blob(1, 0.45f, 0.1f, 8f)) };
-        farPeak = Faceted(Blob(1, 0.3f, 0.7f, 9f));
-        pine = Cones(new[] { 0.08f, 0.34f, 0.6f }, new[] { 0.54f, 0.78f, 1.02f }, new[] { 1f, 0.76f, 0.52f });
-        cone = Cones(new[] { 0f }, new[] { 1f }, new[] { 1f });
-    }
-
-    // Kayalar köşeli görünsün: her üçgen kendi köşelerini alır, normal yumuşatılmaz
-    static Mesh Faceted(Mesh source)
-    {
-        var from = source.vertices;
-        var indices = source.triangles;
-        var v = new Vector3[indices.Length];
-        var t = new int[indices.Length];
-        for (int i = 0; i < indices.Length; i++) { v[i] = from[indices[i]]; t[i] = i; }
-        var mesh = new Mesh();
-        mesh.vertices = v;
-        mesh.triangles = t;
-        mesh.RecalculateNormals();
-        return mesh;
+        rocks = new[] { Blob(3, 0.38f, 0.25f, 7f), Blob(3, 0.42f, 0.1f, 8f) };
+        pebbles = new[] { Blob(2, 0.38f, 0.2f, 7f), Blob(2, 0.42f, 0.1f, 8f) };
+        farPeak = Blob(2, 0.3f, 0.65f, 9f);
+        // Çam: üst üste bastırılmış, kenarı yuvarlak üç hamur katı (yarıçap, yükseklik)
+        pine = Lathe(new[]
+        {
+            new Vector2(0.02f, 0.1f), new Vector2(0.75f, 0.05f), new Vector2(0.99f, 0.11f), new Vector2(0.97f, 0.2f),
+            new Vector2(0.72f, 0.28f), new Vector2(0.46f, 0.37f), new Vector2(0.73f, 0.35f), new Vector2(0.78f, 0.43f),
+            new Vector2(0.68f, 0.5f), new Vector2(0.45f, 0.57f), new Vector2(0.3f, 0.64f), new Vector2(0.52f, 0.62f),
+            new Vector2(0.55f, 0.69f), new Vector2(0.44f, 0.75f), new Vector2(0.24f, 0.87f), new Vector2(0.12f, 0.96f),
+            new Vector2(0.02f, 0.99f)
+        }, 0.16f, 11f);
+        cap = Lathe(new[]
+        {
+            new Vector2(0.02f, 0.2f), new Vector2(0.8f, 0f), new Vector2(1.02f, 0.07f), new Vector2(0.92f, 0.2f),
+            new Vector2(0.6f, 0.48f), new Vector2(0.36f, 0.76f), new Vector2(0.2f, 0.94f), new Vector2(0.02f, 1f)
+        }, 0.12f, 12f);
     }
 
     // Gürültüyle yamultulmuş küre; taper > 0 tepeye doğru sivriltir
@@ -221,7 +222,10 @@ public static class MountainRange
             float n = (Mathf.PerlinNoise(p.x * k + seed * 3.1f, p.y * k + seed) +
                        Mathf.PerlinNoise(p.y * k + seed * 1.7f, p.z * k + seed * 5.3f) +
                        Mathf.PerlinNoise(p.z * k + seed * 2.3f, p.x * k + seed * 7.1f)) / 3f - 0.5f;
-            p *= 1f + n * noise * 3f;
+            const float d = 4.6f; // ufak bastırma izleri
+            float dent = (Mathf.PerlinNoise(p.x * d + seed, p.z * d + p.y * 2f) +
+                          Mathf.PerlinNoise(p.y * d + seed * 4f, p.x * d - p.z * 2f)) / 2f - 0.5f;
+            p *= 1f + n * noise * 3f + dent * 0.08f;
             if (p.y > 0f)
             {
                 float narrow = 1f - taper * Mathf.Clamp01(p.y);
@@ -238,27 +242,30 @@ public static class MountainRange
         return mesh;
     }
 
-    // Üst üste koniler (çam): her katın tabanı, tepesi ve yarıçapı
-    static Mesh Cones(float[] bottoms, float[] tops, float[] radii)
+    // Profili eksen etrafında döndürür; yarıçap ve yükseklik biraz dalgalı, elle yapılmış gibi
+    static Mesh Lathe(Vector2[] profile, float wobble, float seed)
     {
-        const int sides = 10;
+        const int sides = 18;
         var v = new List<Vector3>();
         var tris = new List<int>();
-        for (int layer = 0; layer < bottoms.Length; layer++)
-        {
-            int start = v.Count;
+        for (int j = 0; j < profile.Length; j++)
             for (int i = 0; i < sides; i++)
             {
                 float a = i * Mathf.PI * 2f / sides;
-                float r = radii[layer] * (i % 2 == 0 ? 1f : 0.84f);
-                v.Add(new Vector3(Mathf.Cos(a) * r, bottoms[layer], Mathf.Sin(a) * r));
+                float x = Mathf.Cos(a), z = Mathf.Sin(a);
+                float n = Mathf.PerlinNoise(x * 1.8f + seed + profile[j].y * 2.5f, z * 1.8f + seed * 2f) - 0.5f;
+                float r = profile[j].x * (1f + n * wobble * 2f);
+                v.Add(new Vector3(x * r, profile[j].y + n * wobble * 0.18f * profile[j].x, z * r));
             }
-            v.Add(new Vector3(0f, tops[layer], 0f));
+
+        for (int j = 0; j < profile.Length - 1; j++)
             for (int i = 0; i < sides; i++)
             {
-                tris.Add(start + i); tris.Add(start + sides); tris.Add(start + (i + 1) % sides);
+                int p0 = j * sides + i, p1 = j * sides + (i + 1) % sides;
+                tris.Add(p0); tris.Add(p0 + sides); tris.Add(p1);
+                tris.Add(p1); tris.Add(p0 + sides); tris.Add(p1 + sides);
             }
-        }
+
         var mesh = new Mesh();
         mesh.SetVertices(v);
         mesh.SetTriangles(tris, 0);

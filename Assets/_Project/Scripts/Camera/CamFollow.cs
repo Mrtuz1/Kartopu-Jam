@@ -60,7 +60,6 @@ public class CamFollow : MonoBehaviour
     private Vector3 focus;
     private Vector3 focusVelocity;
     private float[] nearest = new float[0];
-    private Texture2D marker;
 
     void Awake()
     {
@@ -183,7 +182,6 @@ public class CamFollow : MonoBehaviour
     void OnGUI()
     {
         if (Event.current.type != EventType.Repaint || player == null || GameMenu.IsOpen || GameProgress.Frozen) return;
-        if (marker == null) marker = CreateDot(64);
 
         float unit = Screen.height / 1080f;
         float margin = 28f * unit;
@@ -206,25 +204,7 @@ public class CamFollow : MonoBehaviour
                 y = 110f * unit; // hız çubuğunun ve tier göstergesinin üstüne binmesin
             float r = (7f + 2f * Mathf.Min(size, 12)) * unit;
 
-            GUI.color = new Color(0.1f, 0.2f, 0.4f, 0.85f);
-            GUI.DrawTexture(new Rect(x - r - 3f * unit, y - r - 3f * unit, (r + 3f * unit) * 2f, (r + 3f * unit) * 2f), marker);
-            GUI.color = Color.white;
-            GUI.DrawTexture(new Rect(x - r, y - r, r * 2f, r * 2f), marker);
+            Hud.Icon(Hud.BallIcon, new Vector2(x, y), (r + 3f * unit) * 2f, 0f, Color.white);
         }
-        GUI.color = Color.white;
-    }
-
-    static Texture2D CreateDot(int size)
-    {
-        var texture = new Texture2D(size, size, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
-        float half = size * 0.5f;
-        for (int y = 0; y < size; y++)
-            for (int x = 0; x < size; x++)
-            {
-                float d = new Vector2(x + 0.5f - half, y + 0.5f - half).magnitude;
-                texture.SetPixel(x, y, new Color(1f, 1f, 1f, Mathf.Clamp01(half - d)));
-            }
-        texture.Apply();
-        return texture;
     }
 }

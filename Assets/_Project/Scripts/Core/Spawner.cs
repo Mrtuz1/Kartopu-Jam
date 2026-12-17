@@ -183,7 +183,7 @@ public class Spawner : MonoBehaviour
         bool boss = progress.State == GameProgress.Phase.Boss;
         bool wave = !boss && Time.time < waveUntil && Time.time > waveUntil - waveDuration;
 
-        int target = boss ? bossTarget : progress.Current.ballTarget + (wave ? waveBalls : 0);
+        int target = boss ? bossTarget : progress.BallTarget + (wave ? waveBalls + progress.WaveBonus : 0);
         target = Mathf.Min(target, maxBalls);
         int alive = Momentum.Active.Count;
 

@@ -15,6 +15,7 @@ public class Arena : MonoBehaviour
     [SerializeField] private Material farSnowMaterial;
     [SerializeField] private Material rockMaterial;
     [SerializeField] private Material treeMaterial;
+    [SerializeField] private Material mountainSnowMaterial; // dağ ve çığ karı (yoğrulma izi dağ boyunda)
 
     [Header("Dağ yüksekliği")]
     [SerializeField] private float northHeight = 8f;
@@ -46,10 +47,12 @@ public class Arena : MonoBehaviour
 
         var look = new MountainRange.Look
         {
-            snow = snowMaterial, farSnow = farSnowMaterial, rock = rockMaterial, tree = treeMaterial,
+            snow = mountainSnowMaterial != null ? mountainSnowMaterial : snowMaterial, farSnow = farSnowMaterial, rock = rockMaterial, tree = treeMaterial,
             north = northHeight, side = sideHeight, south = southHeight
         };
         sides = MountainRange.Build(transform, look, Half, out waves);
+        foreach (Transform side in sides) Stepped.Add(side);        // çığ kayarken dağlar da adım adım
+        foreach (Transform wave in waves) Stepped.Add(wave, true);
         CreateBackdrop();
         for (int i = 0; i < walls.Length; i++)
         {
@@ -95,8 +98,8 @@ public class Arena : MonoBehaviour
         CamFollow cam = FindFirstObjectByType<CamFollow>();
         if (warn)
         {
-            Hud.Banner("ÇIĞ GELİYOR!", warningTime + slideTime * 0.6f);
-            Sfx.Play(Sfx.Id.Rumble);
+            Hud.Banner("AVALANCHE INCOMING!", warningTime + slideTime * 0.6f);
+            Sfx.AvalancheWarning();
             for (float t = 0f; t < warningTime; t += Time.deltaTime)
             {
                 if (cam != null) cam.Shake(0.12f, 0.1f);

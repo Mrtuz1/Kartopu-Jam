@@ -5,11 +5,14 @@
 //  - Parmak izi (isteğe bağlı): Art/Models/beykent3.blend'deki gibi modelin UV'sinde,
 //    Bump ile normal + Color Ramp ile parlaklık.
 //  - Parlak yerler yumuşak kırpılır, ışık alan yüzeyde kabartma kaybolmaz.
+//  - Kil kaynaması: yoğrulma ve parmak izi her pozda hafifçe kayar (_ClayBoil'u Claymation.cs verir).
 Shader "Kartopu/Clay"
 {
     Properties
     {
         _Color ("Renk", Color) = (1,1,1,1)
+        [HideInInspector] _Boil ("Kil kaynaması (yalnız hareket edende)", Float) = 0
+        [NoScaleOffset] _MainTex ("Boya (modelin UV'si, Renk ile çarpılır)", 2D) = "white" {}
 
         [Header(Yogrulma izi)]
         [NoScaleOffset] _DetailTex ("Doku (R yükseklik, GB eğim)", 2D) = "gray" {}
@@ -62,11 +65,13 @@ Shader "Kartopu/Clay"
                 UNITY_DEFINE_INSTANCED_PROP(fixed4, _Color)
             UNITY_INSTANCING_BUFFER_END(Props)
 
-            sampler2D _DetailTex, _Fingerprint;
+            sampler2D _MainTex, _DetailTex, _Fingerprint;
             float _DetailScale, _Bump, _DetailScale2, _Bump2, _Tint, _ScaledDetail;
             float _Wrap, _Spec, _Power, _Rim;
             float _UseFingerprint, _Mapping, _RampStart, _RampEnd, _RoughLow, _FingerBump, _BumpDistance, _FingerShine;
             float _SeeThrough;
+            float4 _ClayBoil;       // claymotion: her pozda dokunun kayması (global)
+            float _Boil;            // 1 = bu görüntü şu an hareket ediyor (Claymation.Boil verir); duranda 0
             float4 _KartopuPlayer; // xy: ekrandaki yeri, z: kameraya derinliği, w: yarıçap (CamFollow verir)
 
             struct v2f
@@ -105,7 +110,7 @@ Shader "Kartopu/Clay"
             // Dünya normalini yoğrulma izine göre eğer, dokunun yüksekliğini döndürür
             float Knead(float3 local, float3 localNormal, inout float3 N, float scale, float bump)
             {
-                float3 p = local * scale;
+                float3 p = local * scale + _ClayBoil.xyz * _Boil;
                 float3 w = abs(normalize(localNormal));
                 w *= w;
                 w /= w.x + w.y + w.z;
@@ -152,7 +157,7 @@ Shader "Kartopu/Clay"
                 float gloss = 0;
                 if (_UseFingerprint > 0.5)
                 {
-                    float2 uv = i.uv * _Mapping;
+                    float2 uv = i.uv * _Mapping + _ClayBoil.xy * _Boil;
                     float ridge = tex2D(_Fingerprint, uv).r;
                     gloss = 1 - lerp(_RoughLow, 1, saturate((ridge - _RampStart) / (_RampEnd - _RampStart)));
                     N = FingerBump(N, i.world, uv);
@@ -176,7 +181,9 @@ Shader "Kartopu/Clay"
                 UNITY_LIGHT_ATTENUATION(atten, i, i.world);
 
                 float diffuse = saturate((dot(N, L) + _Wrap) / (1 + _Wrap));
-                float3 albedo = color.rgb * (1 + (height - 0.5) * 2 * _Tint);
+                // Boyalı modelde (kedi) UV dokusu; siyah boya kömür tonunda kalsın, kil kabartması seçilsin
+                float3 paint = max(tex2D(_MainTex, i.uv).rgb, 0.006);
+                float3 albedo = color.rgb * paint * (1 + (height - 0.5) * 2 * _Tint);
                 float3 ambient = ShadeSH9(float4(N, 1));
                 float shine = 1 + gloss * _FingerShine;
 

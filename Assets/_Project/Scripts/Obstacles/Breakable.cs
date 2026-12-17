@@ -4,7 +4,7 @@ using UnityEngine;
 
 // Kırılabilen engel: toplar vurdukça ezilip sallanır, dayanıklılığı bitince çöker.
 // Yerine yenisini ObstacleSpawner başka bir yerde kardan yükseltir.
-// Hareketler oyun hamuru gibi kare kare ilerler (saniyede 14 poz).
+// Hareketler oyun hamuru gibi kare kare, ortak saatin (Claymation) pozlarında ilerler.
 public class Breakable : MonoBehaviour
 {
     [Tooltip("Küçük topların kaç vuruşta yıkacağı. T4 ve üstü tek vuruşta yıkar.")]
@@ -14,7 +14,6 @@ public class Breakable : MonoBehaviour
     public Action<Breakable> broken;
 
     private const float HitInterval = 0.6f; // aynı anda çarpan küme tek vuruş sayılır
-    private const float Fps = 14f;
 
     private Transform visual;
     private Vector3 visualScale;
@@ -75,8 +74,6 @@ public class Breakable : MonoBehaviour
         animation_ = StartCoroutine(routine);
     }
 
-    static float Step(float t) { return Mathf.Floor(t * Fps) / Fps; }
-
     void Scale(float wide, float tall)
     {
         visual.localScale = Vector3.Scale(visualScale, new Vector3(wide, tall, wide));
@@ -84,9 +81,10 @@ public class Breakable : MonoBehaviour
 
     IEnumerator Wobble()
     {
-        for (float t = 0f; t < 0.4f; t += Time.deltaTime)
+        float start = Claymation.Now;
+        for (float t = 0f; t < 0.4f; t = Claymation.Now - start)
         {
-            float s = Mathf.Sin(Step(t) * 28f) * (1f - t / 0.4f) * 0.14f;
+            float s = Mathf.Sin(t * 28f) * (1f - t / 0.4f) * 0.14f;
             Scale(1f + s, 1f - s);
             yield return null;
         }
@@ -95,9 +93,10 @@ public class Breakable : MonoBehaviour
 
     IEnumerator Collapse()
     {
-        for (float t = 0f; t < 0.45f; t += Time.deltaTime)
+        float start = Claymation.Now;
+        for (float t = 0f; t < 0.45f; t = Claymation.Now - start)
         {
-            float u = Step(t) / 0.45f;
+            float u = t / 0.45f;
             Scale(1f + 0.5f * u - u * u * u, Mathf.Max(0.02f, 1f - u * 1.1f));
             yield return null;
         }
@@ -106,9 +105,10 @@ public class Breakable : MonoBehaviour
 
     IEnumerator Grow()
     {
-        for (float t = 0f; t < 0.6f; t += Time.deltaTime)
+        float start = Claymation.Now;
+        for (float t = 0f; t < 0.6f; t = Claymation.Now - start)
         {
-            float u = Step(t) / 0.6f;
+            float u = t / 0.6f;
             float overshoot = Mathf.Sin(u * Mathf.PI) * 0.25f;
             Scale(u - overshoot * 0.4f, u + overshoot);
             yield return null;

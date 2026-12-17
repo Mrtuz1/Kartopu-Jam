@@ -144,7 +144,7 @@ public class Momentum : MonoBehaviour
         float herdSpeed = herd.HerdSpeed;
         boostTimer -= Time.fixedDeltaTime;
         float speedScale = boostTimer > 0f ? boost : 1f;
-        float cap = herdSpeed * speedScale;
+        float cap = herdSpeed * speedScale * GameProgress.Instance.BallSpeedScale; // Kolay'da toplar yavaş
 
         Vector3 v = rb.linearVelocity;
         Vector3 flat = new Vector3(v.x, 0f, v.z);
@@ -235,7 +235,7 @@ public class Momentum : MonoBehaviour
                 Vector3 point = collision.GetContact(0).point;
                 Stun(wallStopTime);
                 SnowFX.Burst(point, 7); // duran top belli olsun
-                Sfx.Play(Sfx.Id.Thud, Mathf.Clamp01(impact / 12f));
+                Sfx.Play(Sfx.Id.SnowHit, Mathf.Clamp01(impact / 12f));
 
                 // Engel yıpranır; büyük top (T4+) tek vuruşta yıkar. Top yine de durur.
                 var breakable = collision.gameObject.GetComponent<Breakable>();

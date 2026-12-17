@@ -4,7 +4,7 @@ using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
-// Menüler: ana menü, duraklat, ayarlar, yapımcılar, oyun sonu. Menü açıkken oyun durur.
+// Menüler: ana menü, duraklat, ayarlar, yapımcılar, oyun sonu, kazanma, nasıl oynanır. Menü açıkken oyun durur.
 // Gamepad: sol analog / D-pad gezinir, A seçer, B geri döner, Start duraklatır.
 // Klavye: ok tuşları, Enter, Esc. Görünüm Prefabs/UI/GameMenu prefab'ından düzenlenir.
 public class GameMenu : MonoBehaviour
@@ -22,6 +22,17 @@ public class GameMenu : MonoBehaviour
     [SerializeField] private GameObject settingsPanel;
     [SerializeField] private GameObject creditsPanel;
     [SerializeField] private GameObject gameOverPanel;
+    [SerializeField] private GameObject difficultyPanel;
+
+    [Header("Nasıl oynanır (zorluk seçilince açılır, kapatınca oyun başlar)")]
+    [SerializeField] private GameObject howToPanel;
+
+    [Header("Kazanma ekranı (yalnız ana menü düğmesi)")]
+    [SerializeField] private GameObject winPanel;
+    [SerializeField] private RectTransform stageArea; // menüde sağda duran sahne, kazanınca ortaya gelir
+    [SerializeField] private Vector2 winStageMin = new Vector2(0.15f, 0.07f);
+    [SerializeField] private Vector2 winStageMax = new Vector2(0.85f, 0.85f);
+    [SerializeField] private GameObject hint;         // alttaki tuş ipucu
 
     [Header("Öğeler")]
     [SerializeField] private Slider volumeSlider;
@@ -57,7 +68,7 @@ public class GameMenu : MonoBehaviour
 
         quitButton.SetActive(Application.platform != RuntimePlatform.WebGLPlayer); // tarayıcıda çıkış olmaz
 
-        foreach (GameObject panel in new[] { mainPanel, pausePanel, settingsPanel, creditsPanel, gameOverPanel })
+        foreach (GameObject panel in new[] { mainPanel, pausePanel, settingsPanel, creditsPanel, gameOverPanel, difficultyPanel, howToPanel, winPanel })
             panel.SetActive(false);
         Show(startInGame ? null : mainPanel);
     }
@@ -76,13 +87,17 @@ public class GameMenu : MonoBehaviour
             return;
         }
 
-        if (current == settingsPanel || current == creditsPanel)
+        if (current == settingsPanel || current == creditsPanel || current == difficultyPanel)
         {
             if (cancel) Back();
         }
         else if (current == pausePanel)
         {
             if (cancel || start) Resume();
+        }
+        else if (current == howToPanel)
+        {
+            if (cancel || start) Play(); // kapatınca oyun başlar (START düğmesi de bunu yapar)
         }
         else if (current == gameOverPanel)
         {
@@ -100,6 +115,19 @@ public class GameMenu : MonoBehaviour
     {
         startInGame = true;
         Show(null);
+    }
+
+    // Ana menüdeki "oyna": önce zorluk sorulur, son seçilen hazır gelir
+    public void AskDifficulty()
+    {
+        OpenSubPanel(difficultyPanel);
+        Select(difficultyPanel.GetComponentsInChildren<Selectable>()[GameProgress.Difficulty].gameObject);
+    }
+
+    public void PlayOnDifficulty(int level)
+    {
+        GameProgress.Difficulty = level;
+        Show(howToPanel);
     }
 
     public void Resume() { Show(null); }
@@ -151,15 +179,15 @@ public class GameMenu : MonoBehaviour
         selectAfter = Time.unscaledTime + 0.6f; // dash tuşuna basarken ekran kaçmasın
     }
 
-    // Boss yenildi (BossFight çağırır): oyun sonu ekranı, başlığı "kazandın"
+    // Boss yenildi (BossFight çağırır): kazanma yazısı, ortada dans eden kedi ve altta ana menü düğmesi.
     public void ShowWin(string detail)
     {
-        Text title = gameOverPanel.GetComponentInChildren<Text>(true); // paneldeki ilk yazı başlık
-        title.text = "KAZANDIN!\n<size=44>" + detail + "</size>";
-        title.horizontalOverflow = HorizontalWrapMode.Overflow;
-        var layout = title.GetComponent<LayoutElement>();
-        if (layout != null) layout.preferredHeight = 290f; // iki satır düğmelere binmesin
-        ShowGameOver();
+        winPanel.GetComponentInChildren<Text>(true).text = "YOU WIN!\n<size=52>" + detail + "</size>";
+        stageArea.anchorMin = winStageMin;
+        stageArea.anchorMax = winStageMax;
+        Show(winPanel);
+        Select(null);
+        selectAfter = Time.unscaledTime + 1.5f; // dövüşten kalan tuş basışı ekranı atlatmasın
     }
 
     // ---
@@ -177,6 +205,8 @@ public class GameMenu : MonoBehaviour
         if (current != null) current.SetActive(false);
         current = panel;
         background.SetActive(panel != null);
+        stageArea.gameObject.SetActive(panel != howToPanel); // kartlar bütün ekranı kullanır
+        hint.SetActive(panel != howToPanel && panel != winPanel);
         Time.timeScale = panel != null ? 0f : 1f;
 
         if (panel == null)
@@ -198,13 +228,14 @@ public class GameMenu : MonoBehaviour
 
     void RefreshCameraLabel()
     {
-        cameraLabel.text = "KAMERA UZAKLIĞI: " + follow.Distance.ToString("F0");
+        cameraLabel.text = "CAMERA DISTANCE: " + follow.Distance.ToString("F0");
     }
 
     static void Select(GameObject target) { EventSystem.current.SetSelectedGameObject(target); }
 
     static GameObject FirstSelectable(GameObject panel)
     {
-        return panel.GetComponentInChildren<Selectable>().gameObject;
+        Selectable first = panel.GetComponentInChildren<Selectable>();
+        return first != null ? first.gameObject : null;
     }
 }
